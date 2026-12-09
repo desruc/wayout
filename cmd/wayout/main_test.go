@@ -8,12 +8,12 @@ import (
 func TestRunPrintsVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run([]string{"--version"}, &stdout, &stderr)
+	exitCode := run([]string{"--version"}, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", exitCode, stderr.String())
 	}
-	if got, want := stdout.String(), "wayout dev\n"; got != want {
+	if got, want := stdout.String(), "wayout v1.2.3\n"; got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 }
@@ -21,7 +21,7 @@ func TestRunPrintsVersion(t *testing.T) {
 func TestRunWithoutArgumentsPrintsUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run(nil, &stdout, &stderr)
+	exitCode := run(nil, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 2 {
 		t.Errorf("exit code = %d, want 2", exitCode)

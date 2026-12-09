@@ -6,20 +6,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
-var version = "dev"
-
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], moduleVersion(), os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("wayout", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	showVersion := flags.Bool("version", false, "print the version and exit")
+func run(args []string, version string, stdout, stderr io.Writer) int {
+	flagSet := flag.NewFlagSet("wayout", flag.ContinueOnError)
+	flagSet.SetOutput(stderr)
+	showVersion := flagSet.Bool("version", false, "print the version and exit")
 
-	if err := flags.Parse(args); err != nil {
+	if err := flagSet.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
@@ -33,6 +32,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	flags.Usage()
+	flagSet.Usage()
 	return 2
+}
+
+func moduleVersion() string {
+	buildInfo, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	return buildInfo.Main.Version
 }
