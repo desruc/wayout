@@ -25,6 +25,14 @@ func run(args []string, version string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if flagSet.NArg() > 0 {
+		if _, err := fmt.Fprintf(stderr, "unexpected argument %q\n", flagSet.Arg(0)); err != nil {
+			return 1
+		}
+		flagSet.Usage()
+		return 2
+	}
+
 	if *showVersion {
 		if _, err := fmt.Fprintf(stdout, "wayout %s\n", version); err != nil {
 			return 1
