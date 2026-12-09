@@ -8,7 +8,7 @@ import (
 func TestRunPrintsVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run([]string{"--version"}, "v1.2.3", &stdout, &stderr)
+	exitCode := run([]string{"--version"}, nil, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", exitCode, stderr.String())
@@ -21,7 +21,7 @@ func TestRunPrintsVersion(t *testing.T) {
 func TestRunWithoutArgumentsPrintsUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run(nil, "v1.2.3", &stdout, &stderr)
+	exitCode := run(nil, nil, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 2 {
 		t.Errorf("exit code = %d, want 2", exitCode)
@@ -34,7 +34,7 @@ func TestRunWithoutArgumentsPrintsUsage(t *testing.T) {
 func TestRunRejectsUnexpectedArgument(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run([]string{"--version", "extra"}, "v1.2.3", &stdout, &stderr)
+	exitCode := run([]string{"--version", "extra"}, nil, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 2 {
 		t.Errorf("exit code = %d, want 2", exitCode)
@@ -44,5 +44,18 @@ func TestRunRejectsUnexpectedArgument(t *testing.T) {
 	}
 	if !bytes.Contains(stderr.Bytes(), []byte(`unexpected argument "extra"`)) {
 		t.Errorf("stderr does not name the argument: %q", stderr.String())
+	}
+}
+
+func TestRunRejectsInvalidConfiguration(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+
+	exitCode := run(nil, []string{"WAYOUT_RETENTON=7d"}, "v1.2.3", &stdout, &stderr)
+
+	if exitCode != 2 {
+		t.Errorf("exit code = %d, want 2", exitCode)
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("unknown variable WAYOUT_RETENTON")) {
+		t.Errorf("stderr does not name the variable: %q", stderr.String())
 	}
 }
