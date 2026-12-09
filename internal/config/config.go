@@ -125,8 +125,12 @@ func parseDockerHost(value string) (DockerEndpoint, error) {
 		}
 		return DockerEndpoint{Network: "unix", Address: dockerHostURL.Path}, nil
 	case "tcp":
-		if _, _, err := net.SplitHostPort(dockerHostURL.Host); err != nil || dockerHostURL.Path != "" {
+		_, port, err := net.SplitHostPort(dockerHostURL.Host)
+		if err != nil || dockerHostURL.Path != "" {
 			return DockerEndpoint{}, errors.New("want tcp://host:port, such as tcp://docker-proxy:2375")
+		}
+		if portNumber, err := strconv.ParseUint(port, 10, 16); err != nil || portNumber == 0 {
+			return DockerEndpoint{}, errors.New("want a port from 1 to 65535")
 		}
 		return DockerEndpoint{Network: "tcp", Address: dockerHostURL.Host}, nil
 	default:
