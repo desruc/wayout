@@ -76,7 +76,7 @@ func providerListText(providerURLs []*url.URL) string {
 	}
 	providerTexts := make([]string, len(providerURLs))
 	for index, providerURL := range providerURLs {
-		providerTexts[index] = providerURL.String()
+		providerTexts[index] = providerURL.Redacted()
 	}
 	return strings.Join(providerTexts, ",")
 }

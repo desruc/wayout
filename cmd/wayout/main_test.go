@@ -64,12 +64,12 @@ func TestRunLogsOutwardFeatures(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	environ := []string{
 		"WAYOUT_PROXY_PROBE=false",
-		"WAYOUT_IP_PROVIDERS_TUNNEL=https://ip.example.com/,http://192.0.2.10/ip",
+		"WAYOUT_IP_PROVIDERS_TUNNEL=https://user:secret@ip.example.com/,http://192.0.2.10/ip",
 	}
 
 	run(nil, environ, "v1.2.3", &stdout, &stderr)
 
-	want := `level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=default ip_providers_tunnel=https://ip.example.com/,http://redacted/ip`
+	want := `level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=default ip_providers_tunnel=https://user:xxxxx@ip.example.com/,http://redacted/ip`
 	if !bytes.Contains(stderr.Bytes(), []byte(want)) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
 	}
