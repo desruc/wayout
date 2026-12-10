@@ -7,13 +7,15 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+
+	"github.com/desruc/wayout/internal/config"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], moduleVersion(), os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Environ(), moduleVersion(), os.Stdout, os.Stderr))
 }
 
-func run(args []string, version string, stdout, stderr io.Writer) int {
+func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 	flagSet := flag.NewFlagSet("wayout", flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	showVersion := flagSet.Bool("version", false, "print the version and exit")
@@ -38,6 +40,13 @@ func run(args []string, version string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	}
+
+	if _, err := config.Load(environ); err != nil {
+		if _, err := fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err); err != nil {
+			return 1
+		}
+		return 2
 	}
 
 	flagSet.Usage()
