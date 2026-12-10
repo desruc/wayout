@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/quick"
+	"time"
 
 	"github.com/desruc/wayout/internal/logging"
 )
@@ -66,6 +67,18 @@ func TestRedactedOutput(t *testing.T) {
 				logger.Info("route", "exit", netip.MustParseAddrPort("198.51.100.7:1080"), "home", net.ParseIP("203.0.113.9"))
 			},
 			want: `msg=route exit=redacted home=redacted`,
+		},
+		{
+			name: "nil pointer to a TextMarshaler logs as nil",
+			log: func(logger *slog.Logger) {
+				logger.Info("exit check", "exit", (*netip.Addr)(nil), "checked", (*time.Time)(nil))
+			},
+			want: `msg="exit check" exit=<nil> checked=<nil>`,
+		},
+		{
+			name: "panicking TextMarshaler logs its redacted panic",
+			log:  func(logger *slog.Logger) { logger.Info("route", "exit", panickingMarshaler{}) },
+			want: `msg=route exit="!PANIC: no route to redacted"`,
 		},
 		{
 			name: "text without addresses is unchanged",
@@ -228,6 +241,12 @@ func buildPlacements() []placement {
 		}
 	}
 	return allPlacements
+}
+
+type panickingMarshaler struct{}
+
+func (panickingMarshaler) MarshalText() ([]byte, error) {
+	panic("no route to 192.0.2.1")
 }
 
 type textStringer string

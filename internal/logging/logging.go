@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -80,7 +81,16 @@ func redactValue(value slog.Value) slog.Value {
 	}
 }
 
-func textHandlerFormat(anyValue any) string {
+func textHandlerFormat(anyValue any) (formattedText string) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if reflectedValue := reflect.ValueOf(anyValue); reflectedValue.Kind() == reflect.Pointer && reflectedValue.IsNil() {
+				formattedText = "<nil>"
+				return
+			}
+			formattedText = fmt.Sprintf("!PANIC: %v", recovered)
+		}
+	}()
 	if textMarshaler, ok := anyValue.(encoding.TextMarshaler); ok {
 		text, err := textMarshaler.MarshalText()
 		if err != nil {
