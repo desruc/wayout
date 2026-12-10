@@ -56,13 +56,13 @@ var parseTests = []struct {
 	},
 	{
 		name:     "udp unreplied with byte counts",
-		contents: "ipv4     2 udp      17 29 src=172.17.0.5 dst=192.0.2.53 sport=41000 dport=51820 packets=1 bytes=148 [UNREPLIED] src=192.0.2.53 dst=192.168.1.20 sport=51820 dport=41000 packets=0 bytes=0 mark=0 zone=0 use=2\n",
+		contents: "ipv4     2 udp      17 29 src=172.17.0.5 dst=192.0.2.53 sport=41000 dport=40000 packets=1 bytes=300 [UNREPLIED] src=192.0.2.53 dst=192.168.1.20 sport=40000 dport=41000 packets=0 bytes=0 mark=0 zone=0 use=2\n",
 		want: Table{Entries: []Entry{{
 			Protocol:  ProtocolUDP,
-			Original:  Tuple{Source: netip.MustParseAddrPort("172.17.0.5:41000"), Destination: netip.MustParseAddrPort("192.0.2.53:51820")},
-			Reply:     Tuple{Source: netip.MustParseAddrPort("192.0.2.53:51820"), Destination: netip.MustParseAddrPort("192.168.1.20:41000")},
+			Original:  Tuple{Source: netip.MustParseAddrPort("172.17.0.5:41000"), Destination: netip.MustParseAddrPort("192.0.2.53:40000")},
+			Reply:     Tuple{Source: netip.MustParseAddrPort("192.0.2.53:40000"), Destination: netip.MustParseAddrPort("192.168.1.20:41000")},
 			Unreplied: true,
-			Bytes:     &ByteCounts{Original: 148, Reply: 0},
+			Bytes:     &ByteCounts{Original: 300, Reply: 0},
 		}}},
 	},
 	{
