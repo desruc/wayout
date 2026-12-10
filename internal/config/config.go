@@ -162,9 +162,10 @@ func parseProviders(value string) ([]*url.URL, error) {
 
 	var providerURLs []*url.URL
 	for entry := range strings.SplitSeq(value, ",") {
-		providerURL, err := url.Parse(strings.TrimSpace(entry))
-		if err != nil || (providerURL.Scheme != "http" && providerURL.Scheme != "https") || providerURL.Host == "" {
-			return nil, fmt.Errorf("want comma-separated http:// or https:// URLs, but %q is not one", strings.TrimSpace(entry))
+		trimmedEntry := strings.TrimSpace(entry)
+		providerURL, err := url.Parse(trimmedEntry)
+		if err != nil || strings.Contains(trimmedEntry, " ") || (providerURL.Scheme != "http" && providerURL.Scheme != "https") || providerURL.Host == "" {
+			return nil, fmt.Errorf("want comma-separated http:// or https:// URLs, but %q is not one", trimmedEntry)
 		}
 		providerURLs = append(providerURLs, providerURL)
 	}

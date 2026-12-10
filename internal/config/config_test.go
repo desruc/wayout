@@ -104,6 +104,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{"WAYOUT_EXIT_IP_CHECK=off", `WAYOUT_EXIT_IP_CHECK="off": want true or false`},
 		{"WAYOUT_IP_PROVIDERS_DIRECT=https://a.example/,", `but "" is not one`},
 		{"WAYOUT_IP_PROVIDERS_TUNNEL=ftp://a.example/", `but "ftp://a.example/" is not one`},
+		{"WAYOUT_IP_PROVIDERS_TUNNEL=https://a.example/ip https://b.example/ip", `but "https://a.example/ip https://b.example/ip" is not one`},
 		{"WAYOUT_LOG_LEVEL=verbose", `WAYOUT_LOG_LEVEL="verbose": want debug, info, warn or error`},
 	}
 
