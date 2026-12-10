@@ -5,10 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/url"
 	"os"
 	"runtime/debug"
+	"strings"
 
 	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/logging"
 )
 
 func main() {
@@ -42,15 +46,39 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	if _, err := config.Load(environ); err != nil {
+	loadedConfig, err := config.Load(environ)
+	if err != nil {
 		if _, err := fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err); err != nil {
 			return 1
 		}
 		return 2
 	}
 
+	logger := logging.New(stderr, loadedConfig.LogLevel)
+	logOutwardFeatures(logger, loadedConfig)
+
 	flagSet.Usage()
 	return 2
+}
+
+func logOutwardFeatures(logger *slog.Logger, loadedConfig config.Config) {
+	logger.Info("outward-touching features",
+		"proxy_probe", loadedConfig.ProxyProbe,
+		"exit_ip_check", loadedConfig.ExitIPCheck,
+		"ip_providers_direct", providerListText(loadedConfig.IPProvidersDirect),
+		"ip_providers_tunnel", providerListText(loadedConfig.IPProvidersTunnel),
+	)
+}
+
+func providerListText(providerURLs []*url.URL) string {
+	if len(providerURLs) == 0 {
+		return "default"
+	}
+	providerTexts := make([]string, len(providerURLs))
+	for index, providerURL := range providerURLs {
+		providerTexts[index] = providerURL.String()
+	}
+	return strings.Join(providerTexts, ",")
 }
 
 func moduleVersion() string {
