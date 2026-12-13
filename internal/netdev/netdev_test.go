@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-const header = `Inter-|   Receive                                                |  Transmit
+const procNetDevHeader = `Inter-|   Receive                                                |  Transmit
  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
 `
 
 func TestParse(t *testing.T) {
-	content := header +
+	content := procNetDevHeader +
 		`    lo:   81808     878    0    0    0     0          0         0    81808     878    0    0    0     0       0          0
  tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
   eth0: 375479098  296026    0    0    0     0          0         0 47117714  264766    0    0    0     0       0          0
@@ -44,9 +44,9 @@ func TestParseRejectsMalformedContent(t *testing.T) {
 	}{
 		{"empty", "", "missing the /proc/net/dev header"},
 		{"other file", "ipv4     2 tcp      6 431999 ESTABLISHED\n", "want the /proc/net/dev header"},
-		{"no colon", header + "  eth0 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0\n", "line 3: want an interface name followed by a colon"},
-		{"too few counters", header + "  eth0: 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0\n", "line 3: interface eth0: want 16 counters, got 15"},
-		{"counter overflows", header + "  eth0: 18446744073709551616 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0\n", `line 3: interface eth0: counter 1 is "18446744073709551616"`},
+		{"no colon", procNetDevHeader + "  eth0 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0\n", "line 3: want an interface name followed by a colon"},
+		{"too few counters", procNetDevHeader + "  eth0: 1 2 0 0 0 0 0 0 3 4 0 0 0 0 0\n", "line 3: interface eth0: want 16 counters, got 15"},
+		{"counter overflows", procNetDevHeader + "  eth0: 18446744073709551616 2 0 0 0 0 0 0 3 4 0 0 0 0 0 0\n", `line 3: interface eth0: counter 1 is "18446744073709551616"`},
 	}
 
 	for _, test := range tests {
@@ -61,8 +61,8 @@ func TestParseRejectsMalformedContent(t *testing.T) {
 
 func TestIsTunnel(t *testing.T) {
 	tests := []struct {
-		name string
-		want bool
+		interfaceName string
+		want          bool
 	}{
 		{"tun0", true},
 		{"tun-vpn", true},
@@ -74,8 +74,8 @@ func TestIsTunnel(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		if got := (Interface{Name: test.name}).IsTunnel(); got != test.want {
-			t.Errorf("Interface{Name: %q}.IsTunnel() = %v, want %v", test.name, got, test.want)
+		if got := (Interface{Name: test.interfaceName}).IsTunnel(); got != test.want {
+			t.Errorf("Interface{Name: %q}.IsTunnel() = %v, want %v", test.interfaceName, got, test.want)
 		}
 	}
 }

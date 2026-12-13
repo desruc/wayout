@@ -70,27 +70,27 @@ const (
 
 func parseInterfaceLine(line string) (Interface, error) {
 	namePart, countersPart, hasColon := strings.Cut(line, ":")
-	name := strings.TrimSpace(namePart)
-	if !hasColon || name == "" {
+	interfaceName := strings.TrimSpace(namePart)
+	if !hasColon || interfaceName == "" {
 		return Interface{}, fmt.Errorf("want an interface name followed by a colon, got %q", line)
 	}
 
 	counterFields := strings.Fields(countersPart)
 	if len(counterFields) != counterFieldCount {
-		return Interface{}, fmt.Errorf("interface %s: want %d counters, got %d", name, counterFieldCount, len(counterFields))
+		return Interface{}, fmt.Errorf("interface %s: want %d counters, got %d", interfaceName, counterFieldCount, len(counterFields))
 	}
 
 	counters := make([]uint64, counterFieldCount)
 	for fieldIndex, counterField := range counterFields {
 		counter, err := strconv.ParseUint(counterField, 10, 64)
 		if err != nil {
-			return Interface{}, fmt.Errorf("interface %s: counter %d is %q, want an unsigned integer", name, fieldIndex+1, counterField)
+			return Interface{}, fmt.Errorf("interface %s: counter %d is %q, want an unsigned integer", interfaceName, fieldIndex+1, counterField)
 		}
 		counters[fieldIndex] = counter
 	}
 
 	return Interface{
-		Name:               name,
+		Name:               interfaceName,
 		ReceivedBytes:      counters[receivedBytesField],
 		ReceivedPackets:    counters[receivedPacketsField],
 		TransmittedBytes:   counters[transmittedBytesField],
