@@ -47,8 +47,8 @@ func Parse(reader io.Reader) ([]Interface, error) {
 }
 
 func (networkInterface Interface) IsTunnel() bool {
-	// The kernel creates the IPIP fallback device tunl0 in every network
-	// namespace once the ipip module is loaded, so it says nothing about a VPN.
+	// Once the ipip module is loaded, the kernel can create its fallback IPIP
+	// device tunl0 in every network namespace, so it says nothing about a VPN.
 	if networkInterface.Name == "tunl0" {
 		return false
 	}
