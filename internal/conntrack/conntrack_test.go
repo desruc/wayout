@@ -142,8 +142,8 @@ func FuzzParse(f *testing.F) {
 				nonBlankLineCount++
 			}
 		}
-		if countedLines := len(table.Entries) + table.Skipped + table.Malformed; countedLines != nonBlankLineCount {
-			t.Errorf("entries + skipped + malformed = %d, want %d non-blank lines", countedLines, nonBlankLineCount)
+		if countedLineCount := len(table.Entries) + table.Skipped + table.Malformed; countedLineCount != nonBlankLineCount {
+			t.Errorf("entries + skipped + malformed = %d, want %d non-blank lines", countedLineCount, nonBlankLineCount)
 		}
 
 		for _, entry := range table.Entries {

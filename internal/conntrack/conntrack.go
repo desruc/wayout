@@ -119,7 +119,7 @@ var tcpStates = []TCPState{
 	TCPStateSynSent2,
 }
 
-var tupleKeys = []string{"dst", "sport", "dport", "type", "code", "id", "bytes"}
+var tupleKeysAfterSource = []string{"dst", "sport", "dport", "type", "code", "id", "bytes"}
 
 func parseEntry(protocol Protocol, fields []string) (Entry, bool) {
 	entry := Entry{Protocol: protocol}
@@ -149,7 +149,7 @@ func parseEntry(protocol Protocol, fields []string) (Entry, bool) {
 				return Entry{}, false
 			}
 			tupleValues = append(tupleValues, map[string]string{"src": value})
-		case slices.Contains(tupleKeys, key):
+		case slices.Contains(tupleKeysAfterSource, key):
 			if len(tupleValues) == 0 {
 				return Entry{}, false
 			}
@@ -188,17 +188,17 @@ func parseEntry(protocol Protocol, fields []string) (Entry, bool) {
 	return entry, true
 }
 
-func parseTuple(protocol Protocol, values map[string]string) (Tuple, bool) {
-	source, sourceErr := netip.ParseAddr(values["src"])
-	destination, destinationErr := netip.ParseAddr(values["dst"])
+func parseTuple(protocol Protocol, tupleValues map[string]string) (Tuple, bool) {
+	source, sourceErr := netip.ParseAddr(tupleValues["src"])
+	destination, destinationErr := netip.ParseAddr(tupleValues["dst"])
 	if sourceErr != nil || destinationErr != nil || !source.Is4() || !destination.Is4() {
 		return Tuple{}, false
 	}
 
 	if protocol == ProtocolICMP {
-		icmpType, typeErr := strconv.ParseUint(values["type"], 10, 8)
-		icmpCode, codeErr := strconv.ParseUint(values["code"], 10, 8)
-		icmpID, idErr := strconv.ParseUint(values["id"], 10, 16)
+		icmpType, typeErr := strconv.ParseUint(tupleValues["type"], 10, 8)
+		icmpCode, codeErr := strconv.ParseUint(tupleValues["code"], 10, 8)
+		icmpID, idErr := strconv.ParseUint(tupleValues["id"], 10, 16)
 		if typeErr != nil || codeErr != nil || idErr != nil {
 			return Tuple{}, false
 		}
@@ -209,8 +209,8 @@ func parseTuple(protocol Protocol, values map[string]string) (Tuple, bool) {
 		}, true
 	}
 
-	sourcePort, sourcePortErr := strconv.ParseUint(values["sport"], 10, 16)
-	destinationPort, destinationPortErr := strconv.ParseUint(values["dport"], 10, 16)
+	sourcePort, sourcePortErr := strconv.ParseUint(tupleValues["sport"], 10, 16)
+	destinationPort, destinationPortErr := strconv.ParseUint(tupleValues["dport"], 10, 16)
 	if sourcePortErr != nil || destinationPortErr != nil {
 		return Tuple{}, false
 	}
