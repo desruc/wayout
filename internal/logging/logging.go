@@ -46,7 +46,7 @@ func scrubCandidate(candidate string) string {
 			start++
 			continue
 		}
-		scrubbed.WriteString("redacted")
+		scrubbed.WriteString("<redacted>")
 		start = end
 	}
 	return scrubbed.String()

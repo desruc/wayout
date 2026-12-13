@@ -50,12 +50,12 @@ func TestRedactedOutput(t *testing.T) {
 			log: func(logger *slog.Logger) {
 				logger.Info("probe failed", "err", errors.New("dial tcp 192.0.2.1:443: i/o timeout"))
 			},
-			want: `msg="probe failed" err="dial tcp redacted:443: i/o timeout"`,
+			want: `msg="probe failed" err="dial tcp <redacted>:443: i/o timeout"`,
 		},
 		{
 			name: "IPv6 endpoint keeps its brackets",
 			log:  func(logger *slog.Logger) { logger.Info("connect [2001:db8::1]:51413") },
-			want: `msg="connect [redacted]:51413"`,
+			want: `msg="connect [<redacted>]:51413"`,
 		},
 		{
 			name: "text without addresses is unchanged",
