@@ -15,8 +15,14 @@ import (
 	"github.com/desruc/wayout/internal/logging"
 )
 
+var stampedVersion string
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Environ(), moduleVersion(), os.Stdout, os.Stderr))
+	version := stampedVersion
+	if version == "" {
+		version = moduleVersion()
+	}
+	os.Exit(run(os.Args[1:], os.Environ(), version, os.Stdout, os.Stderr))
 }
 
 func run(args, environ []string, version string, stdout, stderr io.Writer) int {
