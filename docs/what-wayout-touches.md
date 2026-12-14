@@ -9,8 +9,8 @@ same pull request.
 Wayout can read these files for a process, under `WAYOUT_PROC_ROOT`
 (default `/proc`). Each one describes the network namespace the process is
 in. PID 1 gives the host's namespace, and a container's main process gives
-that container's. Nothing calls these reads yet, so a running Wayout doesn't
-open them.
+that container's. Only `wayout snapshot` reads them so far: for PID 1 and for
+the main process of every running container.
 
 - `<pid>/net/nf_conntrack`: the namespace's connection-tracking table, to see
   which connections leave it and where they go. Wayout keeps IPv4 TCP, UDP
@@ -66,7 +66,29 @@ Nothing yet.
 
 ## Files written
 
-Nothing yet.
+`wayout snapshot --raw <folder>` writes a snapshot into `<folder>`, which
+must be new or empty. Nothing else is written, not even temporary files, so
+it works on a read-only root filesystem as long as `<folder>` is mounted.
+Folders are created with mode `0700` and files with `0600`.
+
+- `proc/<pid>/net/nf_conntrack` and `proc/<pid>/net/dev`: byte-for-byte
+  copies of the files above, for PID 1 and for each running container's main
+  process. A container that stops before its files are read is skipped with
+  a warning. If PID 1's files are missing, the snapshot fails.
+- `docker/containers.json`, `docker/containers/<id>.json` and
+  `docker/networks.json`: what Wayout keeps from each Docker API response
+  above, re-encoded in the same JSON shape. The daemon's responses are never
+  written as they arrive, so the other environment variables, labels and
+  command lines in them never reach the folder.
+
+`--raw` means the snapshot isn't sanitised. The proc files hold the server's
+real IP addresses and every public address its connections go to, and the
+Docker files hold container names and the proxy variables above. Don't
+share or commit a raw snapshot. Plain `wayout snapshot` refuses to run until
+sanitised snapshots exist.
+
+If writing fails partway, Wayout removes the `proc` and `docker` folders it
+created, so a partial snapshot isn't left behind.
 
 ## What is not recorded
 
