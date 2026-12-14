@@ -98,8 +98,8 @@ mode `0600`:
 - `wayout.db`: the SQLite database, created if it doesn't exist.
 - `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
   index. They exist while the database is open, and SQLite removes them when
-  it is closed cleanly. If Wayout stops without closing it, they stay until
-  the next time it opens the database.
+  it is closed cleanly. If Wayout stops without closing it, they stay, and
+  SQLite replays the log the next time Wayout opens the database.
 
 SQLite writes nothing else, not even temporary files: sorts and temporary
 tables are kept in memory, so the database works on a read-only root
