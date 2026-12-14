@@ -1,7 +1,8 @@
 package store
 
 import (
-	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -110,17 +111,11 @@ func TestEveryConnectionIsConfigured(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	ctx := t.Context()
 
-	var connections []*sql.Conn
-	for range 2 {
+	for connectionIndex := range 2 {
 		connection, err := store.database.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = connection.Close() })
-		connections = append(connections, connection)
-	}
-
-	for connectionIndex, connection := range connections {
 		for pragma, wantValue := range map[string]string{
 			"temp_store":   "2",
 			"foreign_keys": "1",
@@ -134,6 +129,17 @@ func TestEveryConnectionIsConfigured(t *testing.T) {
 				t.Errorf("connection %d: PRAGMA %s = %s, want %s", connectionIndex, pragma, value, wantValue)
 			}
 		}
+		if err := connection.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
+			t.Fatalf("discard connection %d: %v", connectionIndex, err)
+		}
+	}
+}
+
+func TestStoreUsesOneConnection(t *testing.T) {
+	store := openStore(t, t.TempDir())
+
+	if maxOpenConnections := store.database.Stats().MaxOpenConnections; maxOpenConnections != 1 {
+		t.Errorf("MaxOpenConnections = %d, want 1", maxOpenConnections)
 	}
 }
 

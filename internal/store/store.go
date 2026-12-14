@@ -33,6 +33,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", databasePath, err)
 	}
+	// SQLite's busy handler polls, so a writer waiting on another connection
+	// can lose the lock to a loop of short transactions until its busy timeout
+	// expires. With one connection, database/sql queues callers instead.
+	database.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, database, migrations); err != nil {
 		return nil, errors.Join(fmt.Errorf("migrate database %s: %w", databasePath, err), database.Close())
