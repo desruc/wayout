@@ -1,0 +1,1 @@
+ipv4     2 udp      17 25 src=10.8.0.2 dst=192.0.2.53 sport=51515 dport=53 src=192.0.2.53 dst=10.8.0.2 sport=53 dport=51515 mark=0 zone=0 use=2
