@@ -23,6 +23,11 @@ func TestLoadDefaults(t *testing.T) {
 		Retention:   30 * 24 * time.Hour,
 		ProxyProbe:  true,
 		ExitIPCheck: true,
+		IPProvidersDirect: []*url.URL{
+			mustParseURL(t, "https://am.i.mullvad.net/ip"),
+			mustParseURL(t, "https://v4.ident.me/"),
+			mustParseURL(t, "https://ipv4.seeip.org/"),
+		},
 		IPProvidersTunnel: []*url.URL{
 			mustParseURL(t, "https://icanhazip.com/"),
 			mustParseURL(t, "https://checkip.amazonaws.com/"),
@@ -110,6 +115,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{"WAYOUT_IP_PROVIDERS_DIRECT=https://a.example/,", `but "" is not one`},
 		{"WAYOUT_IP_PROVIDERS_TUNNEL=ftp://a.example/", `but "ftp://a.example/" is not one`},
 		{"WAYOUT_IP_PROVIDERS_TUNNEL=https://a.example/ip https://b.example/ip", `but "https://a.example/ip https://b.example/ip" is not one`},
+		{"WAYOUT_IP_PROVIDERS_DIRECT=http://ICANHAZIP.com:80/other", "WAYOUT_IP_PROVIDERS_DIRECT and WAYOUT_IP_PROVIDERS_TUNNEL both list ICANHAZIP.com"},
 		{"WAYOUT_LOG_LEVEL=verbose", `WAYOUT_LOG_LEVEL="verbose": want debug, info, warn or error`},
 	}
 

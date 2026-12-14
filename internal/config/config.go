@@ -41,9 +41,17 @@ func Load(environ []string) (Config, error) {
 		Retention:         readValue(reader, "WAYOUT_RETENTION", "30d", parseRetention),
 		ProxyProbe:        readValue(reader, "WAYOUT_PROXY_PROBE", "true", parseBool),
 		ExitIPCheck:       readValue(reader, "WAYOUT_EXIT_IP_CHECK", "true", parseBool),
-		IPProvidersDirect: readValue(reader, "WAYOUT_IP_PROVIDERS_DIRECT", "", parseProviders),
+		IPProvidersDirect: readValue(reader, "WAYOUT_IP_PROVIDERS_DIRECT", "https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/", parseProviders),
 		IPProvidersTunnel: readValue(reader, "WAYOUT_IP_PROVIDERS_TUNNEL", "https://icanhazip.com/,https://checkip.amazonaws.com/,https://ipinfo.io/ip", parseProviders),
 		LogLevel:          readValue(reader, "WAYOUT_LOG_LEVEL", "info", parseLogLevel),
+	}
+
+	for _, directURL := range config.IPProvidersDirect {
+		for _, tunnelURL := range config.IPProvidersTunnel {
+			if strings.EqualFold(directURL.Hostname(), tunnelURL.Hostname()) {
+				reader.errs = append(reader.errs, fmt.Errorf("WAYOUT_IP_PROVIDERS_DIRECT and WAYOUT_IP_PROVIDERS_TUNNEL both list %s, which would let it link this server's own IP to the VPN's; list different providers in each", directURL.Hostname()))
+			}
+		}
 	}
 
 	for _, unknownName := range reader.unreadWayoutNames() {

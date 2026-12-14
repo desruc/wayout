@@ -173,9 +173,6 @@ func logOutwardFeatures(logger *slog.Logger, loadedConfig config.Config) {
 }
 
 func providerListText(providerURLs []*url.URL) string {
-	if len(providerURLs) == 0 {
-		return "default"
-	}
 	providerTexts := make([]string, len(providerURLs))
 	for index, providerURL := range providerURLs {
 		providerTexts[index] = providerURL.Redacted()
