@@ -32,7 +32,7 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 	flagSet := flag.NewFlagSet("wayout", flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: wayout [--version]\n       wayout snapshot --raw <folder>")
+		_, _ = fmt.Fprintln(stderr, "usage: wayout [--version]\n       wayout snapshot [--raw] <folder>\n       wayout sanitise <raw-folder> <folder>")
 		flagSet.PrintDefaults()
 	}
 	showVersion := flagSet.Bool("version", false, "print the version and exit")
@@ -44,8 +44,11 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if flagSet.Arg(0) == "snapshot" {
+	switch flagSet.Arg(0) {
+	case "snapshot":
 		return runSnapshot(flagSet.Args()[1:], environ, stderr)
+	case "sanitise":
+		return runSanitise(flagSet.Args()[1:], environ, stderr)
 	}
 
 	if flagSet.NArg() > 0 {
@@ -82,7 +85,7 @@ func runSnapshot(args, environ []string, stderr io.Writer) int {
 	flagSet := flag.NewFlagSet("wayout snapshot", flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: wayout snapshot --raw <folder>")
+		_, _ = fmt.Fprintln(stderr, "usage: wayout snapshot [--raw] <folder>")
 		flagSet.PrintDefaults()
 	}
 	writeRaw := flagSet.Bool("raw", false, "write the files unsanitised, with this server's real IP addresses and container names")
@@ -91,13 +94,6 @@ func runSnapshot(args, environ []string, stderr io.Writer) int {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		return 2
-	}
-	if !*writeRaw {
-		if _, err := fmt.Fprintln(stderr, "sanitised snapshots aren't supported yet: pass --raw to write an unsanitised one"); err != nil {
-			return 1
-		}
-		flagSet.Usage()
 		return 2
 	}
 	if flagSet.NArg() != 1 {
@@ -118,8 +114,50 @@ func runSnapshot(args, environ []string, stderr io.Writer) int {
 
 	logger := logging.New(stderr, loadedConfig.LogLevel)
 	dockerClient := docker.NewClient(loadedConfig.Docker)
-	if err := snapshot.CaptureRaw(context.Background(), dockerClient, loadedConfig.ProcRoot, flagSet.Arg(0), logger); err != nil {
+	captureSnapshot := snapshot.Capture
+	if *writeRaw {
+		captureSnapshot = snapshot.CaptureRaw
+	}
+	if err := captureSnapshot(context.Background(), dockerClient, loadedConfig.ProcRoot, flagSet.Arg(0), logger); err != nil {
 		logger.Error("snapshot failed", "error", err)
+		return 1
+	}
+	return 0
+}
+
+func runSanitise(args, environ []string, stderr io.Writer) int {
+	flagSet := flag.NewFlagSet("wayout sanitise", flag.ContinueOnError)
+	flagSet.SetOutput(stderr)
+	flagSet.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: wayout sanitise <raw-folder> <folder>")
+		flagSet.PrintDefaults()
+	}
+
+	if err := flagSet.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flagSet.NArg() != 2 {
+		if _, err := fmt.Fprintln(stderr, "want the raw snapshot's folder and a folder to write the sanitised snapshot to"); err != nil {
+			return 1
+		}
+		flagSet.Usage()
+		return 2
+	}
+
+	loadedConfig, err := config.Load(environ)
+	if err != nil {
+		if _, err := fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err); err != nil {
+			return 1
+		}
+		return 2
+	}
+
+	logger := logging.New(stderr, loadedConfig.LogLevel)
+	if err := snapshot.SanitiseFolder(flagSet.Arg(0), flagSet.Arg(1), logger); err != nil {
+		logger.Error("sanitise failed", "error", err)
 		return 1
 	}
 	return 0
