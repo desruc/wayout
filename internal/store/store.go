@@ -1,0 +1,57 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+)
+
+const databaseFileName = "wayout.db"
+
+type Store struct {
+	database *sql.DB
+}
+
+func Open(ctx context.Context, dataDir string) (*Store, error) {
+	databasePath := filepath.Join(dataDir, databaseFileName)
+
+	databaseFile, err := os.OpenFile(databasePath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("create database: %w", err)
+	}
+	if err := databaseFile.Close(); err != nil {
+		return nil, fmt.Errorf("create database: %w", err)
+	}
+
+	database, err := sql.Open("sqlite", databasePath+"?"+connectionParameters().Encode())
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", databasePath, err)
+	}
+
+	if err := migrate(ctx, database, migrations); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate database %s: %w", databasePath, err), database.Close())
+	}
+	return &Store{database: database}, nil
+}
+
+func (store *Store) Close() error {
+	return store.database.Close()
+}
+
+func connectionParameters() url.Values {
+	return url.Values{
+		"_journal_mode": {"WAL"},
+		"_foreign_keys": {"1"},
+		"_busy_timeout": {"5000"},
+		"_txlock":       {"immediate"},
+		// SQLite otherwise writes sorts, temporary tables and statement
+		// journals to the system temp folder, which is read-only in the image.
+		"_pragma": {"temp_store(MEMORY)"},
+	}
+}
