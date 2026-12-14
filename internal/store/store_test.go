@@ -143,6 +143,34 @@ func TestStoreUsesOneConnection(t *testing.T) {
 	}
 }
 
+func TestSizeCountsDatabaseAndWriteAheadLog(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openStore(t, dataDir)
+	if _, err := store.database.Exec("INSERT INTO containers (name) VALUES ('sonarr')"); err != nil {
+		t.Fatal(err)
+	}
+
+	size, err := store.Size()
+	if err != nil {
+		t.Fatalf("Size: %v", err)
+	}
+
+	databaseInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAheadLogInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db-wal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writeAheadLogInfo.Size() == 0 {
+		t.Fatal("wayout.db-wal is empty, want the insert in it")
+	}
+	if wantSize := databaseInfo.Size() + writeAheadLogInfo.Size(); size != wantSize {
+		t.Errorf("Size = %d, want %d (wayout.db %d + wayout.db-wal %d)", size, wantSize, databaseInfo.Size(), writeAheadLogInfo.Size())
+	}
+}
+
 func openStore(t *testing.T, dataDir string) *Store {
 	t.Helper()
 	store, err := Open(t.Context(), dataDir)
