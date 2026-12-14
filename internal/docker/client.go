@@ -140,7 +140,7 @@ func (client *Client) get(ctx context.Context, path string, response any) error 
 	if err != nil {
 		return fmt.Errorf("GET %s: %w", path, err)
 	}
-	defer httpResponse.Body.Close()
+	defer func() { _ = httpResponse.Body.Close() }()
 
 	if httpResponse.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %w", path, readDaemonError(httpResponse))
