@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/docker"
+	"github.com/desruc/wayout/internal/netdev"
 	"github.com/desruc/wayout/internal/procfs"
 )
 
@@ -48,7 +50,17 @@ func TestSanitiseMapsEachValueTheSameWayEverywhere(t *testing.T) {
 
 		addresses := bijection[netip.Addr]{}
 		ports := bijection[uint16]{}
+		interfaceNames := bijection[string]{}
 		for pid, netFiles := range raw.netFiles {
+			rawInterfaces, rawErr := netdev.Parse(bytes.NewReader(netFiles[procfs.NetDevFile]))
+			sanitisedInterfaces, sanitisedErr := netdev.Parse(bytes.NewReader(sanitised.contents.netFiles[pid][procfs.NetDevFile]))
+			if err := errors.Join(rawErr, sanitisedErr); err != nil || len(sanitisedInterfaces) != len(rawInterfaces) {
+				t.Fatalf("seed %d: PID %d has %d interfaces (error %v), want %d", seed, pid, len(sanitisedInterfaces), err, len(rawInterfaces))
+			}
+			for index, rawInterface := range rawInterfaces {
+				interfaceNames.add(t, seed, rawInterface.Name, sanitisedInterfaces[index].Name)
+			}
+
 			rawTable := conntrack.Parse(netFiles[procfs.ConntrackFile])
 			sanitisedTable := conntrack.Parse(sanitised.contents.netFiles[pid][procfs.ConntrackFile])
 			if len(sanitisedTable.Entries) != len(rawTable.Entries) || sanitisedTable.Skipped != rawTable.Skipped {
@@ -69,9 +81,19 @@ func TestSanitiseMapsEachValueTheSameWayEverywhere(t *testing.T) {
 			sanitisedNetworkNames[network.Name] = sanitised.contents.networks[index].Name
 		}
 		rawContainers := slices.SortedFunc(slices.Values(raw.containers), func(a, b docker.Container) int { return strings.Compare(a.ID, b.ID) })
+		sanitisedContainerReferences := map[string]string{}
+		for index, container := range rawContainers {
+			sanitisedContainerReferences[container.ID] = sanitised.contents.containers[index].ID
+			sanitisedContainerReferences[container.Name] = sanitised.contents.containers[index].Name
+		}
 		for index, container := range rawContainers {
 			for networkName, endpoint := range container.Networks {
 				addresses.add(t, seed, endpoint.IPv4Address, sanitised.contents.containers[index].Networks[sanitisedNetworkNames[networkName]].IPv4Address)
+			}
+			if containerReference, isContainerMode := strings.CutPrefix(container.NetworkMode, containerNetworkModePrefix); isContainerMode {
+				if wantNetworkMode := containerNetworkModePrefix + sanitisedContainerReferences[containerReference]; sanitised.contents.containers[index].NetworkMode != wantNetworkMode {
+					t.Fatalf("seed %d: network mode %s became %s, want %s", seed, container.NetworkMode, sanitised.contents.containers[index].NetworkMode, wantNetworkMode)
+				}
 			}
 		}
 
@@ -325,7 +347,8 @@ func randomContents(seed uint64) contents {
 		}
 		switch choice := random.IntN(4); {
 		case choice == 0 && len(generated.containers) > 0:
-			container.NetworkMode = containerNetworkModePrefix + generated.containers[random.IntN(len(generated.containers))].ID
+			networkContainer := generated.containers[random.IntN(len(generated.containers))]
+			container.NetworkMode = containerNetworkModePrefix + []string{networkContainer.ID, networkContainer.Name}[random.IntN(2)]
 		default:
 			container.NetworkMode = networkNames[random.IntN(len(networkNames))]
 			container.Networks = map[string]docker.NetworkEndpoint{container.NetworkMode: {}}
@@ -343,10 +366,11 @@ func randomContents(seed uint64) contents {
 		generated.containers = append(generated.containers, container)
 	}
 
+	sharedInterfaceNames := []string{"tun0", "wg0", "tunl0", "docker0", "br-" + randomHex(random, 12), "veth" + randomHex(random, 7), "wg" + randomName(random), randomName(random), randomName(random)}
 	for _, pid := range pids {
 		interfaceNames := []string{"lo", "eth0"}
 		for range random.IntN(4) {
-			interfaceNames = append(interfaceNames, []string{"tun0", "wg0", "tunl0", "docker0", "br-" + randomHex(random, 12), "veth" + randomHex(random, 7), "wg" + randomName(random), randomName(random)}[random.IntN(8)])
+			interfaceNames = append(interfaceNames, sharedInterfaceNames[random.IntN(len(sharedInterfaceNames))])
 		}
 		var table strings.Builder
 		for range random.IntN(20) {
