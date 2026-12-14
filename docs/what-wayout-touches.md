@@ -79,7 +79,9 @@ and setting the variable replaces the whole list.
   usually one in all, and an endpoint's result is reused for five minutes.
 - **What is sent:** an HTTP/1.1 `GET` with `Host`,
   `User-Agent: curl/8.7.1` and `Accept: */*`, and no other headers, cookies
-  or body. Redirects are not followed. The TLS handshake is Go's, not
+  or body. A provider URL with `user:password@` also sends that username and
+  password in an `Authorization: Basic` header, which over `http://` the
+  proxy can read. Redirects are not followed. The TLS handshake is Go's, not
   curl's, so a provider that fingerprints handshakes can tell the two apart.
 - **What the provider learns:** the proxy's exit IP, and when something
   behind it checked.
