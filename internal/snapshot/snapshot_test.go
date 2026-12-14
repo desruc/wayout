@@ -50,25 +50,7 @@ func TestCaptureWritesASanitisedSnapshotEveryoneCanRead(t *testing.T) {
 		t.Errorf("snapshot files =\n%v\nwant\n%v", paths, wantPaths)
 	}
 
-	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if wantMode := fs.FileMode(0o644); !entry.IsDir() && info.Mode().Perm() != wantMode {
-			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantMode)
-		}
-		if wantMode := fs.FileMode(0o755); entry.IsDir() && info.Mode().Perm() != wantMode {
-			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantMode)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("WalkDir: %v", err)
-	}
+	assertModes(t, folder, 0o755, 0o644)
 
 	written, err := load(folder)
 	if err != nil {
@@ -137,6 +119,7 @@ func TestCaptureRaw(t *testing.T) {
 	if paths := snapshotPaths(t, folder); !reflect.DeepEqual(paths, wantPaths) {
 		t.Errorf("snapshot files =\n%v\nwant\n%v", paths, wantPaths)
 	}
+	assertModes(t, folder, 0o700, 0o600)
 
 	for _, procPath := range []string{"1/net/dev", "1/net/nf_conntrack", "1190/net/dev", "1190/net/nf_conntrack"} {
 		written := readFile(t, filepath.Join(folder, "proc", procPath))
@@ -270,6 +253,28 @@ func snapshotPaths(t *testing.T, folder string) []string {
 	}
 	slices.Sort(paths)
 	return paths
+}
+
+func assertModes(t *testing.T, folder string, wantFolderMode, wantFileMode fs.FileMode) {
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && info.Mode().Perm() != wantFileMode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantFileMode)
+		}
+		if entry.IsDir() && info.Mode().Perm() != wantFolderMode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantFolderMode)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WalkDir: %v", err)
+	}
 }
 
 func readFile(t *testing.T, path string) []byte {

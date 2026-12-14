@@ -226,17 +226,21 @@ func sanitiseAndWrite(raw contents, folder string, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("sanitise the snapshot: %w", err)
 	}
-	files, err := sanitised.contents.files()
-	if err != nil {
-		return err
-	}
-	if err := writeFiles(files, folder, sanitisedPermissions); err != nil {
+	if err := sanitised.write(folder); err != nil {
 		return err
 	}
 
 	logger.Info("wrote sanitised snapshot", "folder", folder, "containers", len(sanitised.contents.containers), "pids", len(sanitised.contents.netFiles))
 	logger.Info("public IP addresses, ports from 1024 up, and container, network, interface and proxy host names are replaced; private IP addresses, ports below 1024, PIDs and traffic counters are kept as they are, so check the snapshot before you share it")
 	return nil
+}
+
+func (sanitised sanitisedContents) write(folder string) error {
+	files, err := sanitised.contents.files()
+	if err != nil {
+		return err
+	}
+	return writeFiles(files, folder, sanitisedPermissions)
 }
 
 func writeRaw(raw contents, folder string) error {
