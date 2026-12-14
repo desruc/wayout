@@ -184,8 +184,9 @@ A sanitised snapshot replaces, consistently across every file:
   `eth0`, `docker0` and `tun0`;
 - each proxy host name with the container's new name, or `host-<n>`.
 
-It keeps private, loopback, link-local and multicast addresses, ports below
-1024, PIDs, connection states and traffic counters as they are. Wayout
+It keeps private, loopback, link-local, multicast, carrier-grade NAT
+(`100.64.0.0/10`) and reserved addresses, ports below 1024, PIDs,
+connection states and traffic counters as they are. Wayout
 refuses to sanitise a snapshot with a Docker network on a public subnet.
 Read a sanitised snapshot before you share it. Its folders are created with
 mode `0755` and its files with `0644`, so it can be read over a network
