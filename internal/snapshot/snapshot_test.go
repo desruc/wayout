@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -26,6 +27,92 @@ const (
 	app1ContainerID = "75e2f9bca6a97403fcd7acd33f27a7365c0390c2311d06cd16c1fff29b0ff071"
 	app2ContainerID = "c581492dd73a209465fe52e7a539344c2fcf052478b9593261e15a5c740bbfed"
 )
+
+func TestCaptureWritesASanitisedSnapshotEveryoneCanRead(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "snapshot")
+
+	if err := Capture(context.Background(), fakeDaemonClient(t), testProcRoot, folder, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+
+	wantPaths := []string{
+		"docker/containers.json",
+		"docker/containers/" + fmt.Sprintf(containerIDFormat, 1) + ".json",
+		"docker/containers/" + fmt.Sprintf(containerIDFormat, 2) + ".json",
+		"docker/containers/" + fmt.Sprintf(containerIDFormat, 3) + ".json",
+		"docker/networks.json",
+		"proc/1/net/dev",
+		"proc/1/net/nf_conntrack",
+		"proc/1190/net/dev",
+		"proc/1190/net/nf_conntrack",
+	}
+	if paths := snapshotPaths(t, folder); !reflect.DeepEqual(paths, wantPaths) {
+		t.Errorf("snapshot files =\n%v\nwant\n%v", paths, wantPaths)
+	}
+
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if wantMode := fs.FileMode(0o644); !entry.IsDir() && info.Mode().Perm() != wantMode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantMode)
+		}
+		if wantMode := fs.FileMode(0o755); entry.IsDir() && info.Mode().Perm() != wantMode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), wantMode)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WalkDir: %v", err)
+	}
+
+	written, err := load(folder)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	var names, networkModes []string
+	for _, container := range written.containers {
+		names = append(names, container.Name)
+		networkModes = append(networkModes, container.NetworkMode)
+	}
+	if wantNames := []string{"vpn-1", "app-1", "app-2"}; !reflect.DeepEqual(names, wantNames) {
+		t.Errorf("container names = %v, want %v", names, wantNames)
+	}
+	if wantNetworkModes := []string{"network-1", "container:" + fmt.Sprintf(containerIDFormat, 1), "bridge"}; !reflect.DeepEqual(networkModes, wantNetworkModes) {
+		t.Errorf("network modes = %v, want %v", networkModes, wantNetworkModes)
+	}
+}
+
+func TestSanitiseFolderWritesWhatCaptureWould(t *testing.T) {
+	rawFolder := filepath.Join(t.TempDir(), "raw")
+	sanitisedFolder := filepath.Join(t.TempDir(), "sanitised")
+	capturedFolder := filepath.Join(t.TempDir(), "captured")
+	logger := slog.New(slog.DiscardHandler)
+	if err := CaptureRaw(context.Background(), fakeDaemonClient(t), testProcRoot, rawFolder, logger); err != nil {
+		t.Fatalf("CaptureRaw: %v", err)
+	}
+	if err := Capture(context.Background(), fakeDaemonClient(t), testProcRoot, capturedFolder, logger); err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+
+	if err := SanitiseFolder(rawFolder, sanitisedFolder, logger); err != nil {
+		t.Fatalf("SanitiseFolder: %v", err)
+	}
+
+	capturedPaths := snapshotPaths(t, capturedFolder)
+	if sanitisedPaths := snapshotPaths(t, sanitisedFolder); !reflect.DeepEqual(sanitisedPaths, capturedPaths) {
+		t.Fatalf("sanitised files =\n%v\nwant\n%v", sanitisedPaths, capturedPaths)
+	}
+	for _, path := range capturedPaths {
+		if sanitised, captured := readFile(t, filepath.Join(sanitisedFolder, path)), readFile(t, filepath.Join(capturedFolder, path)); !bytes.Equal(sanitised, captured) {
+			t.Errorf("%s =\n%s\nwant\n%s", path, sanitised, captured)
+		}
+	}
+}
 
 func TestCaptureRaw(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "snapshot")

@@ -59,6 +59,17 @@ func (environment ProxyEnvironment) MarshalJSON() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
+func (environment ProxyEnvironment) MapValues(mapValue func(string) (string, error)) (ProxyEnvironment, error) {
+	for _, variable := range environment.variables() {
+		mappedValue, err := mapValue(*variable.value)
+		if err != nil {
+			return ProxyEnvironment{}, err
+		}
+		*variable.value = mappedValue
+	}
+	return environment, nil
+}
+
 type proxyVariable struct {
 	name  string
 	value *string

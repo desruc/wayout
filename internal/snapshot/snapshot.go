@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/procfs"
@@ -22,6 +23,30 @@ const (
 )
 
 const hostPID = 1
+
+func Capture(ctx context.Context, dockerClient *docker.Client, procRoot, folder string, logger *slog.Logger) error {
+	if err := requireEmptyFolder(folder); err != nil {
+		return err
+	}
+
+	raw, err := capture(ctx, dockerClient, procRoot, logger)
+	if err != nil {
+		return err
+	}
+	return sanitiseAndWrite(raw, folder, logger)
+}
+
+func SanitiseFolder(rawFolder, folder string, logger *slog.Logger) error {
+	if err := requireEmptyFolder(folder); err != nil {
+		return err
+	}
+
+	raw, err := load(rawFolder)
+	if err != nil {
+		return fmt.Errorf("read the raw snapshot in %s: %w", rawFolder, err)
+	}
+	return sanitiseAndWrite(raw, folder, logger)
+}
 
 func CaptureRaw(ctx context.Context, dockerClient *docker.Client, procRoot, folder string, logger *slog.Logger) error {
 	if err := requireEmptyFolder(folder); err != nil {
@@ -84,6 +109,55 @@ func capture(ctx context.Context, dockerClient *docker.Client, procRoot string, 
 	return captured, nil
 }
 
+func load(rawFolder string) (contents, error) {
+	loaded := contents{netFiles: map[int]map[procfs.NetFile][]byte{}}
+
+	containerList, err := os.ReadFile(filepath.Join(rawFolder, dockerFolder, containerListFile))
+	if err != nil {
+		return contents{}, err
+	}
+	containerIDs, err := docker.UnmarshalContainerList(containerList)
+	if err != nil {
+		return contents{}, fmt.Errorf("%s: %w", containerListFile, err)
+	}
+	for _, containerID := range containerIDs {
+		encodedContainer, err := os.ReadFile(filepath.Join(rawFolder, containerPath(containerID)))
+		if err != nil {
+			return contents{}, err
+		}
+		container, err := docker.UnmarshalContainer(encodedContainer)
+		if err != nil {
+			return contents{}, fmt.Errorf("%s: %w", containerPath(containerID), err)
+		}
+		loaded.containers = append(loaded.containers, container)
+	}
+
+	encodedNetworks, err := os.ReadFile(filepath.Join(rawFolder, dockerFolder, networksFile))
+	if err != nil {
+		return contents{}, err
+	}
+	loaded.networks, err = docker.UnmarshalNetworks(encodedNetworks)
+	if err != nil {
+		return contents{}, fmt.Errorf("%s: %w", networksFile, err)
+	}
+
+	procRoot := filepath.Join(rawFolder, procFolder)
+	pidEntries, err := os.ReadDir(procRoot)
+	if err != nil {
+		return contents{}, err
+	}
+	for _, pidEntry := range pidEntries {
+		pid, err := strconv.Atoi(pidEntry.Name())
+		if err != nil {
+			return contents{}, fmt.Errorf("%s: want only PID folders, found %s", procRoot, pidEntry.Name())
+		}
+		if err := loaded.addNetFiles(procRoot, pid); err != nil {
+			return contents{}, err
+		}
+	}
+	return loaded, nil
+}
+
 func (snapshotContents contents) addNetFiles(procRoot string, pid int) error {
 	netFiles := map[procfs.NetFile][]byte{}
 	for _, netFile := range procfs.NetFiles() {
@@ -142,7 +216,28 @@ type permissions struct {
 	file   fs.FileMode
 }
 
-var rawPermissions = permissions{folder: 0o700, file: 0o600}
+var (
+	rawPermissions       = permissions{folder: 0o700, file: 0o600}
+	sanitisedPermissions = permissions{folder: 0o755, file: 0o644}
+)
+
+func sanitiseAndWrite(raw contents, folder string, logger *slog.Logger) error {
+	sanitised, err := sanitise(raw)
+	if err != nil {
+		return fmt.Errorf("sanitise the snapshot: %w", err)
+	}
+	files, err := sanitised.contents.files()
+	if err != nil {
+		return err
+	}
+	if err := writeFiles(files, folder, sanitisedPermissions); err != nil {
+		return err
+	}
+
+	logger.Info("wrote sanitised snapshot", "folder", folder, "containers", len(sanitised.contents.containers), "pids", len(sanitised.contents.netFiles))
+	logger.Info("public IP addresses, ports from 1024 up, and container, network, interface and proxy host names are replaced; private IP addresses, ports below 1024, PIDs and traffic counters are kept as they are, so check the snapshot before you share it")
+	return nil
+}
 
 func writeRaw(raw contents, folder string) error {
 	files, err := raw.files()
