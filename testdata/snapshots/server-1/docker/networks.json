@@ -1,0 +1,114 @@
+[
+  {
+    "Name": "network-1",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.21.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "network-2",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.22.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "none",
+    "Driver": "null",
+    "Internal": false,
+    "IPAM": {
+      "Config": null
+    }
+  },
+  {
+    "Name": "network-3",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.18.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "network-4",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.20.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "network-5",
+    "Driver": "ipvlan",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "192.168.1.0/24"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "network-6",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.23.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "host",
+    "Driver": "host",
+    "Internal": false,
+    "IPAM": {
+      "Config": null
+    }
+  },
+  {
+    "Name": "network-7",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.19.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "bridge",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.17.0.0/16"
+        }
+      ]
+    }
+  }
+]

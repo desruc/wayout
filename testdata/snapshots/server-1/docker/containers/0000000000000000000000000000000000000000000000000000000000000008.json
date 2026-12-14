@@ -1,0 +1,21 @@
+{
+  "Id": "0000000000000000000000000000000000000000000000000000000000000008",
+  "Name": "/app-8",
+  "State": {
+    "Status": "running",
+    "Pid": 4159005
+  },
+  "HostConfig": {
+    "NetworkMode": "bridge"
+  },
+  "Config": {
+    "Env": []
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "bridge": {
+        "IPAddress": "172.17.0.8"
+      }
+    }
+  }
+}

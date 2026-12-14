@@ -1,0 +1,6 @@
+ipv4     2 tcp      6 52 TIME_WAIT src=127.0.0.1 dst=127.0.0.1 sport=3481 dport=3482 src=127.0.0.1 dst=127.0.0.1 sport=3482 dport=3481 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1115 dport=1055 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1055 dport=1115 mark=0 zone=0 use=2
+ipv4     2 tcp      6 82 TIME_WAIT src=127.0.0.1 dst=127.0.0.1 sport=3483 dport=3482 src=127.0.0.1 dst=127.0.0.1 sport=3482 dport=3483 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1043 dport=1029 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1029 dport=1043 mark=0 zone=0 use=2
+ipv4     2 tcp      6 112 TIME_WAIT src=127.0.0.1 dst=127.0.0.1 sport=3484 dport=3482 src=127.0.0.1 dst=127.0.0.1 sport=3482 dport=3484 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 22 TIME_WAIT src=127.0.0.1 dst=127.0.0.1 sport=3485 dport=3482 src=127.0.0.1 dst=127.0.0.1 sport=3482 dport=3485 [ASSURED] mark=0 zone=0 use=2

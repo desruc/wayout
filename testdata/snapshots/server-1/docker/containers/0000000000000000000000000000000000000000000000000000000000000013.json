@@ -1,0 +1,21 @@
+{
+  "Id": "0000000000000000000000000000000000000000000000000000000000000013",
+  "Name": "/app-18",
+  "State": {
+    "Status": "running",
+    "Pid": 26307
+  },
+  "HostConfig": {
+    "NetworkMode": "network-3"
+  },
+  "Config": {
+    "Env": []
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "network-3": {
+        "IPAddress": "172.18.0.5"
+      }
+    }
+  }
+}
