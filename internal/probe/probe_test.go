@@ -25,7 +25,7 @@ func TestProbeFindsHTTPProxy(t *testing.T) {
 
 	t.Run("https provider through CONNECT", func(t *testing.T) {
 		provider := startFakeProvider(t, "https", answerExitIP)
-		proxy := startFakeHTTPProxy(t, provider.address())
+		proxy := startFakeHTTPProxy(t, provider.address(), 0)
 		prober := newTestProber(t, provider)
 
 		result, err := prober.Probe(context.Background(), proxy.endpoint())
@@ -52,7 +52,7 @@ func TestProbeFindsHTTPProxy(t *testing.T) {
 
 	t.Run("http provider through an absolute-form GET", func(t *testing.T) {
 		provider := startFakeProvider(t, "http", answerExitIP)
-		proxy := startFakeHTTPProxy(t, provider.address())
+		proxy := startFakeHTTPProxy(t, provider.address(), 0)
 		prober := newTestProber(t, provider)
 
 		result, err := prober.Probe(context.Background(), proxy.endpoint())
@@ -77,7 +77,7 @@ func TestProbeFindsHTTPProxy(t *testing.T) {
 
 func TestProbeFindsSOCKS5Proxy(t *testing.T) {
 	provider := startFakeProvider(t, "https", answerExitIP)
-	proxy := startFakeSOCKS5Proxy(t, provider.address())
+	proxy := startFakeSOCKS5Proxy(t, provider.address(), socksNoAuthentication, socksSucceeded)
 	prober := newTestProber(t, provider)
 
 	result, err := prober.Probe(context.Background(), proxy.endpoint())
@@ -113,20 +113,95 @@ func TestProbeFindsNoProxyOnAWebServer(t *testing.T) {
 	}
 }
 
+func TestProbeReportsProxyWithoutExitIP(t *testing.T) {
+	answerWithoutIP := func(writer http.ResponseWriter, _ *http.Request) {
+		http.Error(writer, "over capacity", http.StatusServiceUnavailable)
+	}
+	tests := []struct {
+		name          string
+		answer        http.HandlerFunc
+		startEndpoint func(t *testing.T, providerAddress string) netip.AddrPort
+		want          Result
+	}{
+		{
+			name:   "HTTP proxy that needs a password",
+			answer: answerExitIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeHTTPProxy(t, providerAddress, http.StatusProxyAuthRequired).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolHTTP},
+		},
+		{
+			name:   "HTTP proxy that can't reach the provider",
+			answer: answerExitIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeHTTPProxy(t, providerAddress, http.StatusServiceUnavailable).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP},
+		},
+		{
+			name:   "HTTP proxy to a provider that answers without an IP",
+			answer: answerWithoutIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeHTTPProxy(t, providerAddress, 0).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP},
+		},
+		{
+			name:   "SOCKS5 proxy that needs a password",
+			answer: answerExitIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeSOCKS5Proxy(t, providerAddress, socksNoAcceptableMethods, socksSucceeded).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolSOCKS5},
+		},
+		{
+			name:   "SOCKS5 proxy that can't reach the provider",
+			answer: answerExitIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeSOCKS5Proxy(t, providerAddress, socksNoAuthentication, socksGeneralFailure).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolSOCKS5},
+		},
+		{
+			name:   "SOCKS5 proxy to a provider that answers without an IP",
+			answer: answerWithoutIP,
+			startEndpoint: func(t *testing.T, providerAddress string) netip.AddrPort {
+				return startFakeSOCKS5Proxy(t, providerAddress, socksNoAuthentication, socksSucceeded).endpoint()
+			},
+			want: Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolSOCKS5},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			provider := startFakeProvider(t, "https", test.answer)
+			endpoint := test.startEndpoint(t, provider.address())
+			prober := newTestProber(t, provider)
+
+			result, err := prober.Probe(context.Background(), endpoint)
+			if err != nil {
+				t.Fatalf("Probe: %v", err)
+			}
+			if result != test.want {
+				t.Errorf("Probe = %+v, want %+v", result, test.want)
+			}
+		})
+	}
+}
+
 func TestProbeDoesNotFollowRedirects(t *testing.T) {
 	elsewhere := startFakeProvider(t, "https", answerExitIP)
 	provider := startFakeProvider(t, "https", func(writer http.ResponseWriter, request *http.Request) {
 		http.Redirect(writer, request, elsewhere.server.URL, http.StatusFound)
 	})
-	proxy := startFakeHTTPProxy(t, provider.address())
+	proxy := startFakeHTTPProxy(t, provider.address(), 0)
 	prober := newTestProber(t, provider)
-	prober.attemptTimeout = 500 * time.Millisecond
 
 	result, err := prober.Probe(context.Background(), proxy.endpoint())
 	if err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
-	if want := (Result{Verdict: VerdictNotProxy}); result != want {
+	if want := (Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}); result != want {
 		t.Errorf("Probe = %+v, want %+v", result, want)
 	}
 	if proxyRequests := proxy.recordedRequests(); len(proxyRequests) != 1 {
@@ -147,7 +222,7 @@ func TestProbeIgnoresProxyEnvironment(t *testing.T) {
 	t.Setenv("no_proxy", "")
 
 	provider := startFakeProvider(t, "https", answerExitIP)
-	proxy := startFakeHTTPProxy(t, provider.address())
+	proxy := startFakeHTTPProxy(t, provider.address(), 0)
 	prober := newTestProber(t, provider)
 
 	result, err := prober.Probe(context.Background(), proxy.endpoint())
@@ -174,7 +249,7 @@ func TestProbeOffSwitchMakesNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
-	if want := (Result{Verdict: VerdictNotVerified}); result != want {
+	if want := (Result{Verdict: VerdictNotProbed}); result != want {
 		t.Errorf("Probe = %+v, want %+v", result, want)
 	}
 	if hasPendingConnection(t, endpoint) {
@@ -187,7 +262,7 @@ func TestProbeOffSwitchMakesNoConnection(t *testing.T) {
 
 func TestProbeCachesResult(t *testing.T) {
 	provider := startFakeProvider(t, "https", answerExitIP)
-	proxy := startFakeHTTPProxy(t, provider.address())
+	proxy := startFakeHTTPProxy(t, provider.address(), 0)
 	prober := newTestProber(t, provider)
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	prober.now = func() time.Time { return now }
@@ -301,7 +376,7 @@ type fakeHTTPProxy struct {
 	requests []recordedRequest
 }
 
-func startFakeHTTPProxy(t *testing.T, providerAddress string) *fakeHTTPProxy {
+func startFakeHTTPProxy(t *testing.T, providerAddress string, refusalStatus int) *fakeHTTPProxy {
 	t.Helper()
 	proxy := &fakeHTTPProxy{}
 	upstreamClient := &http.Client{Transport: &http.Transport{
@@ -318,6 +393,10 @@ func startFakeHTTPProxy(t *testing.T, providerAddress string) *fakeHTTPProxy {
 		proxy.requests = append(proxy.requests, recordedRequest{method: request.Method, target: target, header: request.Header.Clone()})
 		proxy.mutex.Unlock()
 
+		if refusalStatus != 0 {
+			writer.WriteHeader(refusalStatus)
+			return
+		}
 		if request.Method == http.MethodConnect {
 			tunnel(writer, providerAddress)
 			return
@@ -370,13 +449,22 @@ func tunnel(writer http.ResponseWriter, providerAddress string) {
 	pipe(clientConnection, upstream)
 }
 
+const (
+	socksNoAuthentication    byte = 0x00
+	socksNoAcceptableMethods byte = 0xFF
+	socksSucceeded           byte = 0x00
+	socksGeneralFailure      byte = 0x01
+)
+
 type fakeSOCKS5Proxy struct {
-	listener net.Listener
-	mutex    sync.Mutex
-	targets  []string
+	listener            net.Listener
+	authenticationReply byte
+	connectReply        byte
+	mutex               sync.Mutex
+	targets             []string
 }
 
-func startFakeSOCKS5Proxy(t *testing.T, providerAddress string) *fakeSOCKS5Proxy {
+func startFakeSOCKS5Proxy(t *testing.T, providerAddress string, authenticationReply, connectReply byte) *fakeSOCKS5Proxy {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -384,7 +472,7 @@ func startFakeSOCKS5Proxy(t *testing.T, providerAddress string) *fakeSOCKS5Proxy
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 
-	proxy := &fakeSOCKS5Proxy{listener: listener}
+	proxy := &fakeSOCKS5Proxy{listener: listener, authenticationReply: authenticationReply, connectReply: connectReply}
 	go func() {
 		for {
 			clientConnection, err := listener.Accept()
@@ -417,7 +505,7 @@ func (proxy *fakeSOCKS5Proxy) serve(clientConnection net.Conn, providerAddress s
 		_ = clientConnection.Close()
 		return
 	}
-	if _, err := clientConnection.Write([]byte{5, 0}); err != nil {
+	if _, err := clientConnection.Write([]byte{5, proxy.authenticationReply}); err != nil || proxy.authenticationReply != socksNoAuthentication {
 		_ = clientConnection.Close()
 		return
 	}
@@ -438,6 +526,11 @@ func (proxy *fakeSOCKS5Proxy) serve(clientConnection net.Conn, providerAddress s
 	proxy.targets = append(proxy.targets, net.JoinHostPort(host, strconv.Itoa(port)))
 	proxy.mutex.Unlock()
 
+	if proxy.connectReply != socksSucceeded {
+		_, _ = clientConnection.Write([]byte{5, proxy.connectReply, 0, 1, 0, 0, 0, 0, 0, 0})
+		_ = clientConnection.Close()
+		return
+	}
 	upstream, err := net.Dial("tcp", providerAddress)
 	if err != nil {
 		_ = clientConnection.Close()

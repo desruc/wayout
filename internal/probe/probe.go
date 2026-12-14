@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"math/rand/v2"
@@ -13,8 +12,10 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/desruc/wayout/internal/config"
@@ -31,8 +32,10 @@ const (
 type Verdict int
 
 const (
-	VerdictNotVerified Verdict = iota + 1
+	VerdictNotProbed Verdict = iota + 1
 	VerdictProxy
+	VerdictProxyNeedsPassword
+	VerdictProxyCheckFailed
 	VerdictNotProxy
 )
 
@@ -75,7 +78,7 @@ func NewProber(settings config.Config) (*Prober, error) {
 
 func (prober *Prober) Probe(ctx context.Context, endpoint netip.AddrPort) (Result, error) {
 	if !prober.enabled {
-		return Result{Verdict: VerdictNotVerified}, nil
+		return Result{Verdict: VerdictNotProbed}, nil
 	}
 
 	prober.mutex.Lock()
@@ -107,57 +110,139 @@ type cachedResult struct {
 
 func (prober *Prober) probeUncached(ctx context.Context, endpoint netip.AddrPort) Result {
 	providerURL := prober.providerURLs[rand.IntN(len(prober.providerURLs))]
-	for _, protocol := range []Protocol{ProtocolHTTP, ProtocolSOCKS5} {
-		exitIP, err := prober.fetchExitIP(ctx, protocol, endpoint, providerURL)
-		if err == nil {
-			return Result{Verdict: VerdictProxy, Protocol: protocol, ExitIP: exitIP}
-		}
+	if result := prober.probeHTTP(ctx, endpoint, providerURL); result.Verdict != VerdictNotProxy {
+		return result
 	}
-	return Result{Verdict: VerdictNotProxy}
+	return prober.probeSOCKS5(ctx, endpoint, providerURL)
 }
 
-func (prober *Prober) fetchExitIP(ctx context.Context, protocol Protocol, endpoint netip.AddrPort, providerURL *url.URL) (netip.Addr, error) {
-	ctx, cancel := context.WithTimeout(ctx, prober.attemptTimeout)
-	defer cancel()
+func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
+	var connectStatus atomic.Int64
+	transport := prober.newTransport(ProtocolHTTP, endpoint)
+	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, connectResponse *http.Response) error {
+		connectStatus.Store(int64(connectResponse.StatusCode))
+		return nil
+	}
 
-	proxyURL := &url.URL{Scheme: string(protocol), Host: endpoint.String()}
-	transport := &http.Transport{
-		Proxy:              http.ProxyURL(proxyURL),
+	answer := prober.fetch(ctx, transport, providerURL)
+	switch {
+	case answer.exitIP.IsValid():
+		return Result{Verdict: VerdictProxy, Protocol: ProtocolHTTP, ExitIP: answer.exitIP}
+	case connectStatus.Load() == http.StatusProxyAuthRequired || answer.status == http.StatusProxyAuthRequired:
+		return Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolHTTP}
+	case providerURL.Scheme == "https" && answer.status != 0:
+		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
+	case slices.Contains([]int64{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, connectStatus.Load()):
+		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
+	default:
+		return Result{Verdict: VerdictNotProxy}
+	}
+}
+
+func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
+	greetingReply := &firstBytesRecorder{limit: 2}
+	transport := prober.newTransport(ProtocolSOCKS5, endpoint)
+	dialer := &net.Dialer{Timeout: dialTimeout}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		connection, err := dialer.DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		return &recordingConnection{Conn: connection, recorder: greetingReply}, nil
+	}
+
+	answer := prober.fetch(ctx, transport, providerURL)
+	reply := greetingReply.recorded()
+	switch {
+	case answer.exitIP.IsValid():
+		return Result{Verdict: VerdictProxy, Protocol: ProtocolSOCKS5, ExitIP: answer.exitIP}
+	case len(reply) < 2 || reply[0] != 5:
+		return Result{Verdict: VerdictNotProxy}
+	case reply[1] != 0:
+		return Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolSOCKS5}
+	default:
+		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolSOCKS5}
+	}
+}
+
+func (prober *Prober) newTransport(protocol Protocol, endpoint netip.AddrPort) *http.Transport {
+	return &http.Transport{
+		Proxy:              http.ProxyURL(&url.URL{Scheme: string(protocol), Host: endpoint.String()}),
 		DialContext:        (&net.Dialer{Timeout: dialTimeout}).DialContext,
 		ProxyConnectHeader: http.Header{"User-Agent": {userAgent}},
 		TLSClientConfig:    &tls.Config{RootCAs: prober.rootCAs},
 		DisableCompression: true,
 	}
+}
+
+type providerAnswer struct {
+	status int
+	exitIP netip.Addr
+}
+
+func (prober *Prober) fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) providerAnswer {
+	ctx, cancel := context.WithTimeout(ctx, prober.attemptTimeout)
+	defer cancel()
 	defer transport.CloseIdleConnections()
+
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, providerURL.String(), nil)
 	if err != nil {
-		return netip.Addr{}, err
+		return providerAnswer{}
 	}
 	request.Header = http.Header{"User-Agent": {userAgent}, "Accept": {"*/*"}}
 
 	response, err := client.Do(request)
 	if err != nil {
-		return netip.Addr{}, err
+		return providerAnswer{}
 	}
 	defer func() { _ = response.Body.Close() }()
 
+	answer := providerAnswer{status: response.StatusCode}
 	if response.StatusCode != http.StatusOK {
-		return netip.Addr{}, fmt.Errorf("provider answered %s", response.Status)
+		return answer
 	}
-	answer, err := io.ReadAll(io.LimitReader(response.Body, longestAnswerLength))
+	body, err := io.ReadAll(io.LimitReader(response.Body, longestAnswerLength))
 	if err != nil {
-		return netip.Addr{}, err
+		return answer
 	}
-	exitIP, err := netip.ParseAddr(strings.TrimSpace(string(answer)))
-	if err != nil {
-		return netip.Addr{}, errors.New("provider's answer is not an IP address")
+	if exitIP, err := netip.ParseAddr(strings.TrimSpace(string(body))); err == nil {
+		answer.exitIP = exitIP.Unmap()
 	}
-	return exitIP.Unmap(), nil
+	return answer
+}
+
+type firstBytesRecorder struct {
+	limit int
+	mutex sync.Mutex
+	bytes []byte
+}
+
+func (recorder *firstBytesRecorder) record(received []byte) {
+	recorder.mutex.Lock()
+	defer recorder.mutex.Unlock()
+	remaining := recorder.limit - len(recorder.bytes)
+	recorder.bytes = append(recorder.bytes, received[:min(remaining, len(received))]...)
+}
+
+func (recorder *firstBytesRecorder) recorded() []byte {
+	recorder.mutex.Lock()
+	defer recorder.mutex.Unlock()
+	return slices.Clone(recorder.bytes)
+}
+
+type recordingConnection struct {
+	net.Conn
+	recorder *firstBytesRecorder
+}
+
+func (connection *recordingConnection) Read(buffer []byte) (int, error) {
+	readCount, err := connection.Conn.Read(buffer)
+	connection.recorder.record(buffer[:readCount])
+	return readCount, err
 }
