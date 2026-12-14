@@ -90,6 +90,22 @@ sanitised snapshots exist.
 If writing fails partway, Wayout removes the `proc` and `docker` folders it
 created, so a partial snapshot isn't left behind.
 
+Wayout keeps its database in `WAYOUT_DATA_DIR` (default `/data`), which must
+be a folder that already exists, mounted from the host. No command opens the
+database yet. When it is opened, Wayout writes these files there, all with
+mode `0600`:
+
+- `wayout.db`: the SQLite database, created if it doesn't exist.
+- `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
+  index. They exist while the database is open, and SQLite removes them when
+  it is closed cleanly. If Wayout stops without closing it, they stay until
+  the next time it opens the database.
+
+SQLite writes nothing else, not even temporary files: sorts and temporary
+tables are kept in memory, so the database works on a read-only root
+filesystem. Keep the folder on a local disk, because SQLite's write-ahead log
+doesn't work over a network filesystem.
+
 ## What is not recorded
 
 Wayout doesn't record anything yet.
