@@ -18,12 +18,45 @@ func TestOpenMigratesEmptyDatabase(t *testing.T) {
 		t.Errorf("schema version = %d, want %d", version, len(migrations))
 	}
 
+	wantTables := []string{"connections_minute", "containers", "exit_ip_checks", "route_snapshots", "traffic_minute"}
+	if tables := tableNames(t, store); !slices.Equal(tables, wantTables) {
+		t.Errorf("tables = %v, want %v", tables, wantTables)
+	}
+
 	databaseInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mode := databaseInfo.Mode().Perm(); mode != 0o600 {
 		t.Errorf("database mode = %v, want -rw-------", mode)
+	}
+}
+
+func TestOpenAgainKeepsSchemaAndData(t *testing.T) {
+	dataDir := t.TempDir()
+	firstStore := openStore(t, dataDir)
+	if _, err := firstStore.database.Exec("INSERT INTO containers (name) VALUES ('sonarr')"); err != nil {
+		t.Fatal(err)
+	}
+	firstSchema := schemaDefinitions(t, firstStore)
+	if err := firstStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	secondStore := openStore(t, dataDir)
+
+	if version := schemaVersion(t, secondStore); version != len(migrations) {
+		t.Errorf("schema version = %d, want %d", version, len(migrations))
+	}
+	if secondSchema := schemaDefinitions(t, secondStore); secondSchema != firstSchema {
+		t.Errorf("schema changed on reopening:\n%s\nwant\n%s", secondSchema, firstSchema)
+	}
+	var containerName string
+	if err := secondStore.database.QueryRow("SELECT name FROM containers").Scan(&containerName); err != nil {
+		t.Fatal(err)
+	}
+	if containerName != "sonarr" {
+		t.Errorf("container name = %q, want sonarr", containerName)
 	}
 }
 
@@ -134,4 +167,13 @@ func tableNames(t *testing.T, store *Store) []string {
 		t.Fatal(err)
 	}
 	return names
+}
+
+func schemaDefinitions(t *testing.T, store *Store) string {
+	t.Helper()
+	var definitions string
+	if err := store.database.QueryRow("SELECT group_concat(sql, ';') FROM (SELECT sql FROM sqlite_schema ORDER BY name)").Scan(&definitions); err != nil {
+		t.Fatal(err)
+	}
+	return definitions
 }
