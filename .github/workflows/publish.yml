@@ -15,6 +15,7 @@ jobs:
 
   release-please:
     name: Release Please
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
