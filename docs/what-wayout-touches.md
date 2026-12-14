@@ -10,7 +10,35 @@ Nothing yet.
 
 ## Docker API endpoints
 
-Nothing yet.
+Wayout talks to the Docker API at `DOCKER_HOST`, over the Unix socket by
+default or over TCP for `tcp://` addresses. It pins API version 1.44, so it
+needs Docker 25 or later, and it only ever sends `GET` requests.
+
+| Endpoint | What Wayout keeps |
+| --- | --- |
+| `GET /v1.44/containers/json?all=true` | The ID of every container, running or stopped. |
+| `GET /v1.44/containers/{id}/json` | The container's name, status, main process ID, network mode (such as `bridge`, `host` or `container:<id>`), its IPv4 and IPv6 address on each network, and its proxy environment variables. |
+| `GET /v1.44/networks` | Each network's name, driver, whether it is internal, and its subnets. |
+
+The daemon sends more than this in each response, including every environment
+variable of every container, which often holds passwords and API keys. Wayout
+discards everything it doesn't keep as it decodes each response. Of a
+container's environment it keeps only `HTTP_PROXY`, `HTTPS_PROXY`,
+`ALL_PROXY` and their lowercase forms, with any `user:password@` removed from
+their values, and it never logs them.
+
+Access to the Docker socket is equivalent to root on the host: anything that
+can reach it can start a privileged container. Mounting the socket with `:ro`
+doesn't change this, because a read-only mount still lets a program connect
+to the socket and send any request. To limit what Wayout can do, put a
+filtering socket proxy in front of the daemon and point `DOCKER_HOST` at it.
+With
+[Tecnativa's docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy),
+Wayout needs `CONTAINERS=1` and `NETWORKS=1`, with `POST=0` (the default) so
+the proxy refuses every request that isn't `GET` or `HEAD`. This is read from
+the proxy's configuration and hasn't been tested against a running proxy yet.
+`CONTAINERS=1` also allows reading container logs and copying files out of
+containers, which Wayout doesn't do.
 
 ## Outbound requests
 
