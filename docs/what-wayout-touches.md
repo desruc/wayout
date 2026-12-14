@@ -98,7 +98,7 @@ containers already connect to.
 
 A probe asks the endpoint to fetch an IP-echo URL (see
 [Outbound requests](#outbound-requests)), first as an HTTP proxy and then as
-a SOCKS5 proxy, and stops at the first answer that is an IP address:
+a SOCKS5 proxy, and stops at the first protocol the endpoint answers as:
 
 1. **HTTP proxy.** For an `https://` provider, Wayout sends `CONNECT` to the
    provider's host and port with only the `Host` and `User-Agent` headers,
@@ -107,10 +107,26 @@ a SOCKS5 proxy, and stops at the first answer that is an IP address:
 2. **SOCKS5 proxy,** without authentication, asking it to connect to the
    provider by name.
 
-An IP answer means the endpoint is a proxy, and that answer is its exit IP.
-Anything else (a refused connection, an error status, a redirect, or a body
-that isn't an IP address) means it isn't. A proxy that needs a username and
-password shows as not a proxy.
+The result is one of:
+
+- **Proxy:** an IP address came back, and that is the proxy's exit IP.
+- **Proxy that needs a password:** an HTTP proxy answered `407`, or a SOCKS5
+  proxy refused to work without a username and password. Wayout has none to
+  send, so the exit IP is unknown.
+- **Proxy whose check failed:** the endpoint answered as a proxy, but no IP
+  address came back through it. The provider may be down, or the VPN behind
+  the proxy may be. This covers a SOCKS5 proxy that completes the handshake,
+  an HTTP proxy that answers `CONNECT` with `500`, `502`, `503` or `504`
+  (tinyproxy sends `500` and gluetun `503` when they can't connect), and an
+  `https://` provider that answers through the tunnel with something other
+  than an IP address, such as an error or a redirect.
+- **Not a proxy:** anything else, such as a refused connection or a
+  `CONNECT` answered with any other status.
+- **Not probed:** probing is off.
+
+A web server that answers `CONNECT` with `500` or `503` shows as a proxy
+whose check failed. With an `http://` provider, only `407` counts as a sign
+of a proxy, because any other reply could come from the endpoint itself.
 
 Each attempt gets 10 seconds, of which 5 to connect. A port that isn't a
 proxy, such as a web UI, usually holds the SOCKS5 attempt for the full 10
@@ -118,8 +134,8 @@ seconds. Each endpoint's result, proxy or not, is kept for five minutes before
 the endpoint is probed again.
 
 With `WAYOUT_PROXY_PROBE=false`, Wayout connects to neither the endpoint nor
-any provider, and the probe's answer is "not verified", meaning the
-endpoint may be a proxy.
+any provider, and the result is "not probed", meaning the endpoint may be a
+proxy.
 
 ## Files written
 
