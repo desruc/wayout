@@ -103,12 +103,12 @@ func TestCaptureRawRefusesFolderThatIsNotEmpty(t *testing.T) {
 
 func TestWriteRemovesPartialSnapshotWhenAWriteFails(t *testing.T) {
 	folder := t.TempDir()
-	capture := rawCapture{files: map[string][]byte{
+	files := map[string][]byte{
 		"proc/1/net/dev": []byte("written before the failure"),
 		"docker/containers/" + strings.Repeat("a", 300) + ".json": []byte("name too long to create"),
-	}}
+	}
 
-	if err := capture.write(folder); err == nil {
+	if err := writeFiles(files, folder, rawPermissions); err == nil {
 		t.Fatal("write succeeded, want the over-long file name to fail")
 	}
 	if entries, err := os.ReadDir(folder); err != nil || len(entries) > 0 {
