@@ -19,8 +19,7 @@
   "NetworkSettings": {
     "Networks": {
       "net-1": {
-        "IPAddress": "172.18.0.3",
-        "GlobalIPv6Address": ""
+        "IPAddress": "172.18.0.3"
       }
     }
   }

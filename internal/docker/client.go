@@ -32,7 +32,6 @@ type Container struct {
 
 type NetworkEndpoint struct {
 	IPv4Address netip.Addr `json:"IPAddress"`
-	IPv6Address netip.Addr `json:"GlobalIPv6Address"`
 }
 
 type Network struct {

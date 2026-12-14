@@ -17,7 +17,7 @@ needs Docker 25 or later, and it only ever sends `GET` requests.
 | Endpoint | What Wayout keeps |
 | --- | --- |
 | `GET /v1.44/containers/json?all=true` | The ID of every container, running or stopped. |
-| `GET /v1.44/containers/{id}/json` | The container's name, status, main process ID, network mode (such as `bridge`, `host` or `container:<id>`), its IPv4 and IPv6 address on each network, and its proxy environment variables. |
+| `GET /v1.44/containers/{id}/json` | The container's name, status, main process ID, network mode (such as `bridge`, `host` or `container:<id>`), its IPv4 address on each network, and its proxy environment variables. |
 | `GET /v1.44/networks` | Each network's name, driver, whether it is internal, and its subnets. |
 
 The daemon sends more than this in each response, including every environment
