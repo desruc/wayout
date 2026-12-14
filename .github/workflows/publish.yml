@@ -1,0 +1,69 @@
+name: Publish
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+
+  image:
+    name: Docker image
+    needs:
+      - checks
+      - release-please
+    runs-on: ubuntu-latest
+    environment: docker-hub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and check the image
+        id: build
+        env:
+          RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
+          RELEASE_TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          if [ "$RELEASE_CREATED" = "true" ]; then
+            reported_version=$RELEASE_TAG_NAME
+            image_tags="edge $RELEASE_VERSION latest"
+          else
+            reported_version="edge-${GITHUB_SHA::12}"
+            image_tags="edge"
+          fi
+          scripts/build-image.sh "$reported_version" wayout:candidate
+          echo "image_tags=$image_tags" >> "$GITHUB_OUTPUT"
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username desruc --password-stdin
+      - name: Push the image
+        env:
+          IMAGE_TAGS: ${{ steps.build.outputs.image_tags }}
+        run: |
+          for image_tag in $IMAGE_TAGS; do
+            docker tag wayout:candidate "desruc/wayout:$image_tag"
+            docker push "desruc/wayout:$image_tag"
+          done
