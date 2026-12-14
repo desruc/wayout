@@ -34,6 +34,17 @@ func NewProxyTransport(proxyURL *url.URL, rootCAs *x509.CertPool) *http.Transpor
 	}
 }
 
+func NewDirectTransport(rootCAs *x509.CertPool) *http.Transport {
+	dialer := &net.Dialer{Timeout: dialTimeout}
+	return &http.Transport{
+		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp4", address)
+		},
+		TLSClientConfig:    &tls.Config{RootCAs: rootCAs},
+		DisableCompression: true,
+	}
+}
+
 func Fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) Answer {
 	defer transport.CloseIdleConnections()
 
