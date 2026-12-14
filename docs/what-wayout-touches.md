@@ -60,11 +60,11 @@ For each request: who it goes to, how often, and what it reveals.
 
 ### IP-echo providers, through a proxy probe
 
-Each [probe](#probes), once something runs them, asks one IP-echo provider
-which IP address the request arrives from. The request goes through the endpoint being probed, never
-directly, so the provider sees the proxy's exit IP, not the server's. The
-provider is picked at random from `WAYOUT_IP_PROVIDERS_TUNNEL`, which
-defaults to:
+Each [probe](#probes), once something runs it, asks one IP-echo provider
+which IP address the request arrives from. The request goes through the
+endpoint being probed, never directly, so the provider sees the proxy's exit
+IP, not the server's. The provider is picked at random from
+`WAYOUT_IP_PROVIDERS_TUNNEL`, which defaults to:
 
 | Provider | URL | Run by |
 | --- | --- | --- |
