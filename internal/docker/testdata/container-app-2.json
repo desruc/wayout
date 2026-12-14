@@ -1,0 +1,27 @@
+{
+  "Id": "c581492dd73a209465fe52e7a539344c2fcf052478b9593261e15a5c740bbfed",
+  "Name": "/app-2",
+  "State": {
+    "Status": "running",
+    "Pid": 1235
+  },
+  "HostConfig": {
+    "NetworkMode": "net-1"
+  },
+  "Config": {
+    "Env": [
+      "HTTP_PROXY=http://user:secret@vpn-1:8888",
+      "no_proxy=localhost",
+      "API_KEY=fake-secret",
+      "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    ]
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "net-1": {
+        "IPAddress": "172.18.0.3",
+        "GlobalIPv6Address": ""
+      }
+    }
+  }
+}
