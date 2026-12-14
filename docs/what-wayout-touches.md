@@ -58,11 +58,68 @@ against a running proxy yet.
 
 For each request: who it goes to, how often, and what it reveals.
 
-Nothing yet.
+### IP-echo providers, through a proxy probe
+
+Each [probe](#probes), once something runs them, asks one IP-echo provider
+which IP address the request arrives from. The request goes through the endpoint being probed, never
+directly, so the provider sees the proxy's exit IP, not the server's. The
+provider is picked at random from `WAYOUT_IP_PROVIDERS_TUNNEL`, which
+defaults to:
+
+| Provider | URL | Run by |
+| --- | --- | --- |
+| icanhazip | `https://icanhazip.com/` | Cloudflare |
+| AWS checkip | `https://checkip.amazonaws.com/` | Amazon Web Services |
+| ipinfo | `https://ipinfo.io/ip` | IPinfo |
+
+Any `http://` or `https://` URL that answers with just an IP address works,
+and setting the variable replaces the whole list.
+
+- **How often:** a probe sends at most one request per protocol it tries,
+  usually one in all, and an endpoint's result is reused for five minutes.
+- **What is sent:** an HTTP/1.1 `GET` with `Host`,
+  `User-Agent: curl/8.7.1` and `Accept: */*`, and no other headers, cookies
+  or body. Redirects are not followed. The TLS handshake is Go's, not
+  curl's, so a provider that fingerprints handshakes can tell the two apart.
+- **What the provider learns:** the proxy's exit IP, and when something
+  behind it checked.
+- **What the proxy learns:** over `https://`, only the provider's name and
+  port. Over `http://`, it sees the whole request and answer and could change
+  the answer, so `https://` providers are the safer choice.
+- Wayout doesn't look up the provider's name in DNS. The proxy does.
+- `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in Wayout's own
+  environment are ignored for these requests.
 
 ## Probes
 
-Nothing yet.
+Nothing runs the prober yet. It probes the endpoint (an IP address and port)
+it is given. A later version will give it only endpoints that other
+containers already connect to.
+
+A probe asks the endpoint to fetch an IP-echo URL (see
+[Outbound requests](#outbound-requests)), first as an HTTP proxy and then as
+a SOCKS5 proxy, and stops at the first answer that is an IP address:
+
+1. **HTTP proxy.** For an `https://` provider, Wayout sends `CONNECT` to the
+   provider's host and port with only the `Host` and `User-Agent` headers,
+   then talks TLS to the provider through the tunnel. For an `http://`
+   provider, it sends the `GET` to the proxy with the full URL.
+2. **SOCKS5 proxy,** without authentication, asking it to connect to the
+   provider by name.
+
+An IP answer means the endpoint is a proxy, and that answer is its exit IP.
+Anything else (a refused connection, an error status, a redirect, or a body
+that isn't an IP address) means it isn't. A proxy that needs a username and
+password shows as not a proxy.
+
+Each attempt gets 10 seconds, of which 5 to connect. A port that isn't a
+proxy, such as a web UI, usually holds the SOCKS5 attempt for the full 10
+seconds. Each endpoint's result, proxy or not, is kept for five minutes before
+the endpoint is probed again.
+
+With `WAYOUT_PROXY_PROBE=false`, Wayout connects to neither the endpoint nor
+any provider, and the probe's answer is "not verified", meaning the
+endpoint may be a proxy.
 
 ## Files written
 
