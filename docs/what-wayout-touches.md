@@ -18,6 +18,10 @@ the main process of every running container.
 - `<pid>/net/dev`: byte and packet counters for each network interface in the
   namespace, to measure traffic and spot tunnel interfaces.
 
+`wayout sanitise <raw-folder> <folder>` reads a raw snapshot that
+`wayout snapshot --raw` wrote: the files listed under "Files written" below,
+in `<raw-folder>`. It reads nothing else and doesn't change them.
+
 ## Docker API endpoints
 
 Wayout talks to the Docker API at `DOCKER_HOST`, over the Unix socket by
@@ -141,26 +145,52 @@ proxy.
 
 ## Files written
 
-`wayout snapshot --raw <folder>` writes a snapshot into `<folder>`, which
-must be new or empty. Nothing else is written, not even temporary files, so
-it works on a read-only root filesystem as long as `<folder>` is mounted.
-Folders are created with mode `0700` and files with `0600`.
+`wayout snapshot <folder>` writes a sanitised snapshot into `<folder>`,
+`wayout snapshot --raw <folder>` writes a raw one, and
+`wayout sanitise <raw-folder> <folder>` writes a sanitised copy of a raw
+snapshot. `<folder>` must be new or empty. Nothing else is written, not even
+temporary files, so it works on a read-only root filesystem as long as
+`<folder>` is mounted.
 
-- `proc/<pid>/net/nf_conntrack` and `proc/<pid>/net/dev`: byte-for-byte
-  copies of the files above, for PID 1 and for each running container's main
-  process. A container that stops before its files are read is skipped with
-  a warning. If PID 1's files are missing, the snapshot fails.
+- `proc/<pid>/net/nf_conntrack` and `proc/<pid>/net/dev`: the files above,
+  for PID 1 and for each running container's main process. A container that
+  stops before its files are read is skipped with a warning. If PID 1's
+  files are missing, the snapshot fails.
 - `docker/containers.json`, `docker/containers/<id>.json` and
   `docker/networks.json`: what Wayout keeps from each Docker API response
   above, re-encoded in the same JSON shape. The daemon's responses are never
   written as they arrive, so the other environment variables, labels and
   command lines in them never reach the folder.
 
-`--raw` means the snapshot isn't sanitised. The proc files hold the server's
-real IP addresses and every public address its connections go to, and the
-Docker files hold container names and the proxy variables above. Don't
-share or commit a raw snapshot. Plain `wayout snapshot` refuses to run until
-sanitised snapshots exist.
+A raw snapshot holds byte-for-byte copies of the proc files, so it has the
+server's real IP addresses and every public address its connections go to,
+and its Docker files hold container names and the proxy variables above.
+Don't share or commit a raw snapshot. Its folders are created with mode
+`0700` and its files with `0600`, so only root can read it.
+
+A sanitised snapshot replaces, consistently across every file:
+
+- each public IP address with one from the documentation ranges
+  (`192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`, then
+  `198.18.0.0/15` once those run out, and `2001:db8::/32` for IPv6), so the
+  same address always gets the same replacement and different addresses get
+  different ones;
+- each port from 1024 up with another port from 1024 up;
+- each container name with `vpn-<n>` if the container has its own network
+  namespace with a tunnel interface in it, or `app-<n>` otherwise, and each
+  container ID with a made-up one;
+- each user-defined network name with `network-<n>`;
+- each interface name with a generic one, except common names such as `lo`,
+  `eth0`, `docker0` and `tun0`;
+- each proxy host name with the container's new name, or `host-<n>`.
+
+It keeps private, loopback, link-local, multicast, carrier-grade NAT
+(`100.64.0.0/10`) and reserved addresses, ports below 1024, PIDs,
+connection states and traffic counters as they are. Wayout
+refuses to sanitise a snapshot with a Docker network on a public subnet.
+Read a sanitised snapshot before you share it. Its folders are created with
+mode `0755` and its files with `0644`, so it can be read over a network
+share.
 
 If writing fails partway, Wayout removes the `proc` and `docker` folders it
 created, so a partial snapshot isn't left behind.

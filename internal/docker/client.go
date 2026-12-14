@@ -52,16 +52,11 @@ func NewClient(endpoint config.DockerEndpoint) *Client {
 }
 
 func (client *Client) ListContainerIDs(ctx context.Context) ([]string, error) {
-	var response []containerSummaryResponse
+	var response containerListResponse
 	if err := client.get(ctx, "/containers/json?all=true", &response); err != nil {
 		return nil, err
 	}
-
-	containerIDs := make([]string, 0, len(response))
-	for _, container := range response {
-		containerIDs = append(containerIDs, container.ID)
-	}
-	return containerIDs, nil
+	return response.containerIDs(), nil
 }
 
 func (client *Client) InspectContainer(ctx context.Context, containerID string) (Container, error) {
@@ -74,16 +69,11 @@ func (client *Client) InspectContainer(ctx context.Context, containerID string) 
 }
 
 func (client *Client) ListNetworks(ctx context.Context) ([]Network, error) {
-	var response []networkResponse
+	var response networkListResponse
 	if err := client.get(ctx, "/networks", &response); err != nil {
 		return nil, err
 	}
-
-	networks := make([]Network, 0, len(response))
-	for _, network := range response {
-		networks = append(networks, network.network())
-	}
-	return networks, nil
+	return response.networks(), nil
 }
 
 func (client *Client) get(ctx context.Context, path string, response any) error {

@@ -75,14 +75,15 @@ func TestRunLogsOutwardFeatures(t *testing.T) {
 	}
 }
 
-func TestRunSnapshotRejectsInvalidArguments(t *testing.T) {
+func TestRunSnapshotAndSanitiseRejectInvalidArguments(t *testing.T) {
 	tests := []struct {
 		name       string
 		args       []string
 		wantStderr string
 	}{
-		{"without --raw", []string{"snapshot", "out"}, "sanitised snapshots aren't supported yet: pass --raw"},
-		{"without a folder", []string{"snapshot", "--raw"}, "want exactly one folder"},
+		{"snapshot without a folder", []string{"snapshot"}, "want exactly one folder"},
+		{"raw snapshot without a folder", []string{"snapshot", "--raw"}, "want exactly one folder"},
+		{"sanitise without the output folder", []string{"sanitise", "raw"}, "want the raw snapshot's folder and a folder"},
 	}
 
 	for _, test := range tests {

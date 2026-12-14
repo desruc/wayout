@@ -19,15 +19,49 @@ func MarshalContainer(container Container) ([]byte, error) {
 }
 
 func MarshalNetworks(networks []Network) ([]byte, error) {
-	response := make([]networkResponse, 0, len(networks))
+	response := make(networkListResponse, 0, len(networks))
 	for _, network := range networks {
 		response = append(response, newNetworkResponse(network))
 	}
 	return marshalResponse(response)
 }
 
+func UnmarshalContainerList(data []byte) ([]string, error) {
+	var response containerListResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, err
+	}
+	return response.containerIDs(), nil
+}
+
+func UnmarshalContainer(data []byte) (Container, error) {
+	var response containerResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return Container{}, err
+	}
+	return response.container(), nil
+}
+
+func UnmarshalNetworks(data []byte) ([]Network, error) {
+	var response networkListResponse
+	if err := json.Unmarshal(data, &response); err != nil {
+		return nil, err
+	}
+	return response.networks(), nil
+}
+
+type containerListResponse []containerSummaryResponse
+
 type containerSummaryResponse struct {
 	ID string `json:"Id"`
+}
+
+func (response containerListResponse) containerIDs() []string {
+	containerIDs := make([]string, 0, len(response))
+	for _, container := range response {
+		containerIDs = append(containerIDs, container.ID)
+	}
+	return containerIDs
 }
 
 type containerResponse struct {
@@ -70,6 +104,16 @@ func (response containerResponse) container() Container {
 		Networks:         response.NetworkSettings.Networks,
 		ProxyEnvironment: response.Config.Env,
 	}
+}
+
+type networkListResponse []networkResponse
+
+func (response networkListResponse) networks() []Network {
+	networks := make([]Network, 0, len(response))
+	for _, network := range response {
+		networks = append(networks, network.network())
+	}
+	return networks
 }
 
 type networkResponse struct {

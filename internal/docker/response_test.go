@@ -90,6 +90,30 @@ func TestMarshalledResponsesDecodeToTheSameValues(t *testing.T) {
 	if !reflect.DeepEqual(decodedNetworks, networks) {
 		t.Errorf("ListNetworks =\n%+v\nwant\n%+v", decodedNetworks, networks)
 	}
+
+	if unmarshalledContainerIDs := unmarshal(t, MarshalContainerList, containerIDs, UnmarshalContainerList); !reflect.DeepEqual(unmarshalledContainerIDs, containerIDs) {
+		t.Errorf("UnmarshalContainerList = %v, want %v", unmarshalledContainerIDs, containerIDs)
+	}
+	for _, container := range containers {
+		if unmarshalledContainer := unmarshal(t, MarshalContainer, container, UnmarshalContainer); !reflect.DeepEqual(unmarshalledContainer, container) {
+			t.Errorf("UnmarshalContainer =\n%+v\nwant\n%+v", unmarshalledContainer, container)
+		}
+	}
+	if unmarshalledNetworks := unmarshal(t, MarshalNetworks, networks, UnmarshalNetworks); !reflect.DeepEqual(unmarshalledNetworks, networks) {
+		t.Errorf("UnmarshalNetworks =\n%+v\nwant\n%+v", unmarshalledNetworks, networks)
+	}
+}
+
+func unmarshal[Value any](t *testing.T, marshal func(Value) ([]byte, error), value Value, unmarshal func([]byte) (Value, error)) Value {
+	encoded, err := marshal(value)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	decoded, err := unmarshal(encoded)
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return decoded
 }
 
 func serveMarshalled(t *testing.T, routes *http.ServeMux, pattern string, marshal func() ([]byte, error)) {
