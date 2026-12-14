@@ -35,10 +35,14 @@ filtering socket proxy in front of the daemon and point `DOCKER_HOST` at it.
 With
 [Tecnativa's docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy),
 Wayout needs `CONTAINERS=1` and `NETWORKS=1`, with `POST=0` (the default) so
-the proxy refuses every request that isn't `GET` or `HEAD`. This is read from
-the proxy's configuration and hasn't been tested against a running proxy yet.
-`CONTAINERS=1` also allows reading container logs and copying files out of
-containers, which Wayout doesn't do.
+the proxy refuses every request that isn't `GET` or `HEAD`. `CONTAINERS=1`
+isn't read-only, though: it allows every `GET` under `/containers`. That
+includes reading logs, copying files out, exporting a container's whole
+filesystem, and attaching to a running container's input over a websocket
+(`GET /containers/{id}/attach/ws?stdin=1`), which can type commands into a
+container started with `-it`. Wayout sends none of these. This is read from
+the proxy's configuration and the Docker API reference, and hasn't been tested
+against a running proxy yet.
 
 ## Outbound requests
 
