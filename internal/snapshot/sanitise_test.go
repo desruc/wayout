@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -95,6 +96,13 @@ func TestSanitiseReplacesEveryName(t *testing.T) {
 		var originals []string
 		for _, container := range raw.containers {
 			originals = append(originals, container.ID, container.Name)
+			proxyURL, err := url.Parse(container.ProxyEnvironment.HTTPProxy)
+			if err != nil {
+				t.Fatalf("seed %d: proxy URL: %v", seed, err)
+			}
+			if _, err := netip.ParseAddr(proxyURL.Hostname()); err != nil && proxyURL.Hostname() != "" && proxyURL.Hostname() != "localhost" {
+				originals = append(originals, proxyURL.Hostname())
+			}
 		}
 		for _, network := range raw.networks {
 			if network.Name != "bridge" && network.Name != "host" && network.Name != "none" {
@@ -270,7 +278,7 @@ func isStandIn(address netip.Addr) bool {
 	return false
 }
 
-var addressCandidatePattern = regexp.MustCompile(`[0-9A-Fa-f.:]+`)
+var addressCandidatePattern = regexp.MustCompile(`\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f.:]+`)
 
 func addressesIn(fileContents []byte) []netip.Addr {
 	var addresses []netip.Addr
