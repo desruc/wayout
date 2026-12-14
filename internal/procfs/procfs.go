@@ -11,12 +11,19 @@ import (
 	"github.com/desruc/wayout/internal/netdev"
 )
 
+type NetFile string
+
+const (
+	ConntrackFile NetFile = "nf_conntrack"
+	NetDevFile    NetFile = "dev"
+)
+
+func NetFiles() []NetFile {
+	return []NetFile{ConntrackFile, NetDevFile}
+}
+
 func ReadConntrack(procRoot string, pid int) (conntrack.Table, error) {
-	conntrackPath, err := netFilePath(procRoot, pid, "nf_conntrack")
-	if err != nil {
-		return conntrack.Table{}, err
-	}
-	contents, err := os.ReadFile(conntrackPath)
+	contents, err := ReadNetFile(procRoot, pid, ConntrackFile)
 	if err != nil {
 		return conntrack.Table{}, err
 	}
@@ -24,7 +31,7 @@ func ReadConntrack(procRoot string, pid int) (conntrack.Table, error) {
 }
 
 func ReadNetDev(procRoot string, pid int) ([]netdev.Interface, error) {
-	netDevPath, err := netFilePath(procRoot, pid, "dev")
+	netDevPath, err := NetFilePath(procRoot, pid, NetDevFile)
 	if err != nil {
 		return nil, err
 	}
@@ -39,9 +46,17 @@ func ReadNetDev(procRoot string, pid int) ([]netdev.Interface, error) {
 	return interfaces, nil
 }
 
-func netFilePath(procRoot string, pid int, fileName string) (string, error) {
+func ReadNetFile(procRoot string, pid int, file NetFile) ([]byte, error) {
+	netFilePath, err := NetFilePath(procRoot, pid, file)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(netFilePath)
+}
+
+func NetFilePath(procRoot string, pid int, file NetFile) (string, error) {
 	if pid < 1 {
 		return "", fmt.Errorf("want a PID of 1 or more, got %d", pid)
 	}
-	return filepath.Join(procRoot, strconv.Itoa(pid), "net", fileName), nil
+	return filepath.Join(procRoot, strconv.Itoa(pid), "net", string(file)), nil
 }

@@ -74,3 +74,29 @@ func TestRunLogsOutwardFeatures(t *testing.T) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
 	}
 }
+
+func TestRunSnapshotRejectsInvalidArguments(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantStderr string
+	}{
+		{"without --raw", []string{"snapshot", "out"}, "sanitised snapshots aren't supported yet: pass --raw"},
+		{"without a folder", []string{"snapshot", "--raw"}, "want exactly one folder"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+
+			exitCode := run(test.args, nil, "v1.2.3", &stdout, &stderr)
+
+			if exitCode != 2 {
+				t.Errorf("exit code = %d, want 2", exitCode)
+			}
+			if !bytes.Contains(stderr.Bytes(), []byte(test.wantStderr)) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr.String(), test.wantStderr)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/logging"
+	"github.com/desruc/wayout/internal/snapshot"
 )
 
 var stampedVersion string
@@ -28,6 +31,10 @@ func main() {
 func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 	flagSet := flag.NewFlagSet("wayout", flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
+	flagSet.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: wayout [--version]\n       wayout snapshot --raw <folder>")
+		flagSet.PrintDefaults()
+	}
 	showVersion := flagSet.Bool("version", false, "print the version and exit")
 
 	if err := flagSet.Parse(args); err != nil {
@@ -35,6 +42,10 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return 2
+	}
+
+	if flagSet.Arg(0) == "snapshot" {
+		return runSnapshot(flagSet.Args()[1:], environ, stderr)
 	}
 
 	if flagSet.NArg() > 0 {
@@ -65,6 +76,53 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 
 	flagSet.Usage()
 	return 2
+}
+
+func runSnapshot(args, environ []string, stderr io.Writer) int {
+	flagSet := flag.NewFlagSet("wayout snapshot", flag.ContinueOnError)
+	flagSet.SetOutput(stderr)
+	flagSet.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: wayout snapshot --raw <folder>")
+		flagSet.PrintDefaults()
+	}
+	writeRaw := flagSet.Bool("raw", false, "write the files unsanitised, with this server's real IP addresses and container names")
+
+	if err := flagSet.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if !*writeRaw {
+		if _, err := fmt.Fprintln(stderr, "sanitised snapshots aren't supported yet: pass --raw to write an unsanitised one"); err != nil {
+			return 1
+		}
+		flagSet.Usage()
+		return 2
+	}
+	if flagSet.NArg() != 1 {
+		if _, err := fmt.Fprintln(stderr, "want exactly one folder to write the snapshot to"); err != nil {
+			return 1
+		}
+		flagSet.Usage()
+		return 2
+	}
+
+	loadedConfig, err := config.Load(environ)
+	if err != nil {
+		if _, err := fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err); err != nil {
+			return 1
+		}
+		return 2
+	}
+
+	logger := logging.New(stderr, loadedConfig.LogLevel)
+	dockerClient := docker.NewClient(loadedConfig.Docker)
+	if err := snapshot.CaptureRaw(context.Background(), dockerClient, loadedConfig.ProcRoot, flagSet.Arg(0), logger); err != nil {
+		logger.Error("snapshot failed", "error", err)
+		return 1
+	}
+	return 0
 }
 
 func logOutwardFeatures(logger *slog.Logger, loadedConfig config.Config) {

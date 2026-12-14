@@ -52,9 +52,7 @@ func NewClient(endpoint config.DockerEndpoint) *Client {
 }
 
 func (client *Client) ListContainerIDs(ctx context.Context) ([]string, error) {
-	var response []struct {
-		ID string `json:"Id"`
-	}
+	var response []containerSummaryResponse
 	if err := client.get(ctx, "/containers/json?all=true", &response); err != nil {
 		return nil, err
 	}
@@ -67,65 +65,23 @@ func (client *Client) ListContainerIDs(ctx context.Context) ([]string, error) {
 }
 
 func (client *Client) InspectContainer(ctx context.Context, containerID string) (Container, error) {
-	var response struct {
-		ID    string `json:"Id"`
-		Name  string
-		State struct {
-			Status string
-			Pid    int
-		}
-		HostConfig struct {
-			NetworkMode string
-		}
-		Config struct {
-			Env ProxyEnvironment
-		}
-		NetworkSettings struct {
-			Networks map[string]NetworkEndpoint
-		}
-	}
+	var response containerResponse
 	if err := client.get(ctx, "/containers/"+url.PathEscape(containerID)+"/json", &response); err != nil {
 		return Container{}, err
 	}
 
-	return Container{
-		ID:               response.ID,
-		Name:             strings.TrimPrefix(response.Name, "/"),
-		Status:           response.State.Status,
-		PID:              response.State.Pid,
-		NetworkMode:      response.HostConfig.NetworkMode,
-		Networks:         response.NetworkSettings.Networks,
-		ProxyEnvironment: response.Config.Env,
-	}, nil
+	return response.container(), nil
 }
 
 func (client *Client) ListNetworks(ctx context.Context) ([]Network, error) {
-	var response []struct {
-		Name     string
-		Driver   string
-		Internal bool
-		IPAM     struct {
-			Config []struct {
-				Subnet netip.Prefix
-			}
-		}
-	}
+	var response []networkResponse
 	if err := client.get(ctx, "/networks", &response); err != nil {
 		return nil, err
 	}
 
 	networks := make([]Network, 0, len(response))
 	for _, network := range response {
-		var subnets []netip.Prefix
-		for _, ipamConfig := range network.IPAM.Config {
-			subnets = append(subnets, ipamConfig.Subnet)
-		}
-		networks = append(networks, Network{
-			Name:     network.Name,
-			Driver:   network.Driver,
-			Internal: network.Internal,
-			Subnets:  subnets,
-		})
+		networks = append(networks, network.network())
 	}
 	return networks, nil
 }

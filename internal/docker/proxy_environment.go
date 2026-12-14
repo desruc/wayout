@@ -40,22 +40,39 @@ func (environment *ProxyEnvironment) UnmarshalJSON(data []byte) error {
 		}
 
 		name, value, _ := strings.Cut(entry, "=")
-		switch name {
-		case "HTTP_PROXY":
-			environment.HTTPProxy = withoutCredentials(value)
-		case "HTTPS_PROXY":
-			environment.HTTPSProxy = withoutCredentials(value)
-		case "ALL_PROXY":
-			environment.AllProxy = withoutCredentials(value)
-		case "http_proxy":
-			environment.HTTPProxyLowercase = withoutCredentials(value)
-		case "https_proxy":
-			environment.HTTPSProxyLowercase = withoutCredentials(value)
-		case "all_proxy":
-			environment.AllProxyLowercase = withoutCredentials(value)
+		for _, variable := range environment.variables() {
+			if variable.name == name {
+				*variable.value = withoutCredentials(value)
+			}
 		}
 	}
 	return nil
+}
+
+func (environment ProxyEnvironment) MarshalJSON() ([]byte, error) {
+	entries := []string{}
+	for _, variable := range environment.variables() {
+		if *variable.value != "" {
+			entries = append(entries, variable.name+"="+*variable.value)
+		}
+	}
+	return json.Marshal(entries)
+}
+
+type proxyVariable struct {
+	name  string
+	value *string
+}
+
+func (environment *ProxyEnvironment) variables() []proxyVariable {
+	return []proxyVariable{
+		{"HTTP_PROXY", &environment.HTTPProxy},
+		{"HTTPS_PROXY", &environment.HTTPSProxy},
+		{"ALL_PROXY", &environment.AllProxy},
+		{"http_proxy", &environment.HTTPProxyLowercase},
+		{"https_proxy", &environment.HTTPSProxyLowercase},
+		{"all_proxy", &environment.AllProxyLowercase},
+	}
 }
 
 var errNotEnvironmentArray = errors.New("want the environment as an array of NAME=value strings")
