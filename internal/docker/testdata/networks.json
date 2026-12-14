@@ -1,0 +1,42 @@
+[
+  {
+    "Name": "bridge",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.17.0.0/16"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "host",
+    "Driver": "host",
+    "Internal": false,
+    "IPAM": {
+      "Config": null
+    }
+  },
+  {
+    "Name": "none",
+    "Driver": "null",
+    "Internal": false,
+    "IPAM": {
+      "Config": null
+    }
+  },
+  {
+    "Name": "net-1",
+    "Driver": "bridge",
+    "Internal": false,
+    "IPAM": {
+      "Config": [
+        {
+          "Subnet": "172.18.0.0/16"
+        }
+      ]
+    }
+  }
+]
