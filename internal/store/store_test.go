@@ -23,6 +23,14 @@ func TestOpenMigratesEmptyDatabase(t *testing.T) {
 		t.Errorf("tables = %v, want %v", tables, wantTables)
 	}
 
+	var autoVacuumMode int
+	if err := store.database.QueryRow("PRAGMA auto_vacuum").Scan(&autoVacuumMode); err != nil {
+		t.Fatal(err)
+	}
+	if autoVacuumMode != 2 {
+		t.Errorf("auto_vacuum = %d, want 2 (incremental)", autoVacuumMode)
+	}
+
 	databaseInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db"))
 	if err != nil {
 		t.Fatal(err)

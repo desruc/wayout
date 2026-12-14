@@ -46,6 +46,7 @@ func (store *Store) Close() error {
 
 func connectionParameters() url.Values {
 	return url.Values{
+		"_auto_vacuum":  {"INCREMENTAL"},
 		"_journal_mode": {"WAL"},
 		"_foreign_keys": {"1"},
 		"_busy_timeout": {"5000"},
