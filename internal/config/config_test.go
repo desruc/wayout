@@ -23,7 +23,12 @@ func TestLoadDefaults(t *testing.T) {
 		Retention:   30 * 24 * time.Hour,
 		ProxyProbe:  true,
 		ExitIPCheck: true,
-		LogLevel:    slog.LevelInfo,
+		IPProvidersTunnel: []*url.URL{
+			mustParseURL(t, "https://icanhazip.com/"),
+			mustParseURL(t, "https://checkip.amazonaws.com/"),
+			mustParseURL(t, "https://ipinfo.io/ip"),
+		},
+		LogLevel: slog.LevelInfo,
 	}
 	if !reflect.DeepEqual(config, want) {
 		t.Errorf("Load(nil) =\n%+v\nwant\n%+v", config, want)
