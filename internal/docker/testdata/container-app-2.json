@@ -6,7 +6,7 @@
     "Pid": 1235
   },
   "HostConfig": {
-    "NetworkMode": "net-1"
+    "NetworkMode": "network-1"
   },
   "Config": {
     "Env": [
@@ -18,7 +18,7 @@
   },
   "NetworkSettings": {
     "Networks": {
-      "net-1": {
+      "network-1": {
         "IPAddress": "172.18.0.3"
       }
     }

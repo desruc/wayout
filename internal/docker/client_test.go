@@ -61,8 +61,8 @@ func TestClient(t *testing.T) {
 				Name:             "app-2",
 				Status:           "running",
 				PID:              1235,
-				NetworkMode:      "net-1",
-				Networks:         map[string]NetworkEndpoint{"net-1": {IPv4Address: netip.MustParseAddr("172.18.0.3")}},
+				NetworkMode:      "network-1",
+				Networks:         map[string]NetworkEndpoint{"network-1": {IPv4Address: netip.MustParseAddr("172.18.0.3")}},
 				ProxyEnvironment: ProxyEnvironment{HTTPProxy: "http://vpn-1:8888"},
 			}
 			if !reflect.DeepEqual(app2Container, wantApp2Container) {
@@ -77,7 +77,7 @@ func TestClient(t *testing.T) {
 				{Name: "bridge", Driver: "bridge", Subnets: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}},
 				{Name: "host", Driver: "host"},
 				{Name: "none", Driver: "null"},
-				{Name: "net-1", Driver: "bridge", Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}},
+				{Name: "network-1", Driver: "bridge", Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}},
 			}
 			if !reflect.DeepEqual(networks, wantNetworks) {
 				t.Errorf("ListNetworks =\n%+v\nwant\n%+v", networks, wantNetworks)
