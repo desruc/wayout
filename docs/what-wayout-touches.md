@@ -66,10 +66,11 @@ Wayout asks IP-echo providers which IP address a request arrives from. It
 keeps two separate lists of them: tunnel providers, asked only through a
 proxy, and direct providers, asked only from the server itself. A provider in
 both lists could link the server's real IP to the IP of the VPN behind its
-proxy, so when exit-IP checks are on, Wayout refuses to start if the same
-host name is in both. It
-can't tell when two different host names are run by the same company, so the
-defaults below share none.
+proxy, so when exit-IP checks are on, Wayout refuses to start if one list
+has the same host name as the other, or a subdomain of it, such as
+`icanhazip.com` and `ipv4.icanhazip.com`. It can't tell when two otherwise
+unrelated host names are run by the same company, so the defaults below share
+none.
 
 Any `http://` or `https://` URL that answers with just an IP address works,
 and setting a variable replaces its whole list.
