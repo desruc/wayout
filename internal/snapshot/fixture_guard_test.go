@@ -96,7 +96,7 @@ func fixtureProblems(fixturePath string, contents []byte) []string {
 		return append(problems, err.Error())
 	}
 	for _, originalName := range originalNames {
-		problems = append(problems, fmt.Sprintf("holds the name %q: fixtures may hold only the names the sanitiser writes, so write the data with `wayout snapshot` or `wayout sanitise`", originalName))
+		problems = append(problems, fmt.Sprintf("holds the name %q: fixtures may hold only the names the sanitiser writes, so write the data with `wayout snapshot` or `wayout sanitise`, or rename it by hand to a name the sanitiser keeps or one of the name formats in sanitise.go", originalName))
 	}
 	return problems
 }
