@@ -34,9 +34,9 @@ func sanitise(raw contents) (sanitisedContents, error) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	for _, container := range containers {
-		containerNameFormat := "app-%d"
+		containerNameFormat := appContainerNameFormat
 		if tunnelPIDs[container.PID] && container.NetworkMode != "host" && !strings.HasPrefix(container.NetworkMode, containerNetworkModePrefix) {
-			containerNameFormat = "vpn-%d"
+			containerNameFormat = vpnContainerNameFormat
 		}
 		snapshotSanitiser.containerIDs.assign(container.ID, containerIDFormat)
 		snapshotSanitiser.containerNames.assign(container.Name, containerNameFormat)
@@ -68,8 +68,17 @@ func sanitise(raw contents) (sanitisedContents, error) {
 }
 
 const (
-	containerIDFormat          = "%064x"
-	containerNetworkModePrefix = "container:"
+	containerIDFormat            = "%064x"
+	appContainerNameFormat       = "app-%d"
+	vpnContainerNameFormat       = "vpn-%d"
+	networkNameFormat            = "network-%d"
+	proxyHostNameFormat          = "host-%d"
+	bridgeInterfaceNameFormat    = "br-%012x"
+	vethInterfaceNameFormat      = "veth%07x"
+	wireGuardInterfaceNameFormat = "wg-%d"
+	tunnelInterfaceNameFormat    = "tun-%d"
+	otherInterfaceNameFormat     = "if-%d"
+	containerNetworkModePrefix   = "container:"
 )
 
 func findTunnelPIDs(netFiles map[int]map[procfs.NetFile][]byte) (map[int]bool, error) {
@@ -110,7 +119,7 @@ func (snapshotSanitiser *sanitiser) networkName(networkName string) string {
 	if networkName == "bridge" || networkName == "host" || networkName == "none" {
 		return networkName
 	}
-	return snapshotSanitiser.networkNames.assign(networkName, "network-%d")
+	return snapshotSanitiser.networkNames.assign(networkName, networkNameFormat)
 }
 
 func (snapshotSanitiser *sanitiser) container(container docker.Container) (docker.Container, error) {
@@ -201,7 +210,7 @@ func (snapshotSanitiser *sanitiser) proxyHost(host string) (string, error) {
 	if host == "" || host == "localhost" {
 		return host, nil
 	}
-	return snapshotSanitiser.hostNames.assign(host, "host-%d"), nil
+	return snapshotSanitiser.hostNames.assign(host, proxyHostNameFormat), nil
 }
 
 func (snapshotSanitiser *sanitiser) netFiles(netFiles map[procfs.NetFile][]byte) (map[procfs.NetFile][]byte, error) {
@@ -290,15 +299,15 @@ func (snapshotSanitiser *sanitiser) interfaceName(interfaceName string) string {
 	case genericInterfacePattern.MatchString(interfaceName):
 		return interfaceName
 	case bridgeInterfacePattern.MatchString(interfaceName):
-		return snapshotSanitiser.interfaceNames.assign(interfaceName, "br-%012x")
+		return snapshotSanitiser.interfaceNames.assign(interfaceName, bridgeInterfaceNameFormat)
 	case vethInterfacePattern.MatchString(interfaceName):
-		return snapshotSanitiser.interfaceNames.assign(interfaceName, "veth%07x")
+		return snapshotSanitiser.interfaceNames.assign(interfaceName, vethInterfaceNameFormat)
 	case strings.HasPrefix(interfaceName, "wg"):
-		return snapshotSanitiser.interfaceNames.assign(interfaceName, "wg-%d")
+		return snapshotSanitiser.interfaceNames.assign(interfaceName, wireGuardInterfaceNameFormat)
 	case netdev.Interface{Name: interfaceName}.IsTunnel():
-		return snapshotSanitiser.interfaceNames.assign(interfaceName, "tun-%d")
+		return snapshotSanitiser.interfaceNames.assign(interfaceName, tunnelInterfaceNameFormat)
 	default:
-		return snapshotSanitiser.interfaceNames.assign(interfaceName, "if-%d")
+		return snapshotSanitiser.interfaceNames.assign(interfaceName, otherInterfaceNameFormat)
 	}
 }
 

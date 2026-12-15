@@ -1,0 +1,5 @@
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 78754505 1013601    0    0    0     0          0         0 78754505 1013601    0    0    0     0       0          0
+ tunl0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0: 128690260 1254488    0    0    0     0          0         0 49915961  239714    0    0    0     0       0          0

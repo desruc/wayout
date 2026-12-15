@@ -1,0 +1,21 @@
+{
+  "Id": "000000000000000000000000000000000000000000000000000000000000000f",
+  "Name": "/app-15",
+  "State": {
+    "Status": "running",
+    "Pid": 13159
+  },
+  "HostConfig": {
+    "NetworkMode": "bridge"
+  },
+  "Config": {
+    "Env": []
+  },
+  "NetworkSettings": {
+    "Networks": {
+      "bridge": {
+        "IPAddress": "172.17.0.3"
+      }
+    }
+  }
+}

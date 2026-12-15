@@ -1,0 +1,4 @@
+ipv4     2 tcp      6 431996 ESTABLISHED src=172.23.0.2 dst=192.0.2.4 sport=1077 dport=443 src=192.0.2.4 dst=172.23.0.2 sport=443 dport=1077 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 431997 ESTABLISHED src=172.23.0.2 dst=192.0.2.7 sport=1087 dport=80 src=192.0.2.7 dst=172.23.0.2 sport=80 dport=1087 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.23.0.1 dst=172.23.255.255 sport=1081 dport=1029 [UNREPLIED] src=172.23.255.255 dst=172.23.0.1 sport=1029 dport=1081 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.23.0.1 dst=172.23.255.255 sport=1095 dport=1055 [UNREPLIED] src=172.23.255.255 dst=172.23.0.1 sport=1055 dport=1095 mark=0 zone=0 use=2

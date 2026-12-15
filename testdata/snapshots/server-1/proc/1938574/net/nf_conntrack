@@ -1,0 +1,2 @@
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1115 dport=1055 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1055 dport=1115 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1043 dport=1029 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1029 dport=1043 mark=0 zone=0 use=2

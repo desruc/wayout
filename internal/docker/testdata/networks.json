@@ -28,7 +28,7 @@
     }
   },
   {
-    "Name": "net-1",
+    "Name": "network-1",
     "Driver": "bridge",
     "Internal": false,
     "IPAM": {

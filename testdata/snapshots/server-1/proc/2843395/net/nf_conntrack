@@ -1,0 +1,104 @@
+ipv4     2 udp      17 25 src=192.168.1.53 dst=192.168.1.1 sport=1024 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1024 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431995 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1025 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1025 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 25 src=192.168.1.53 dst=192.168.1.1 sport=1026 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1026 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431995 ESTABLISHED src=172.17.0.6 dst=192.168.1.53 sport=1027 dport=1028 src=192.168.1.53 dst=172.17.0.6 sport=1028 dport=1027 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=3041 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=3041 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.21.0.1 dst=172.21.0.1 sport=1029 dport=1030 [UNREPLIED] src=172.21.0.1 dst=192.168.1.53 sport=1030 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.20.0.1 dst=172.20.255.255 sport=1031 dport=1029 [UNREPLIED] src=172.20.255.255 dst=172.20.0.1 sport=1029 dport=1031 mark=0 zone=0 use=2
+ipv4     2 udp      17 119 src=172.18.0.3 dst=192.0.2.0 sport=1032 dport=1033 src=192.0.2.0 dst=192.168.1.53 sport=1033 dport=1032 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 16 src=192.168.1.117 dst=192.168.1.255 sport=1034 dport=1034 [UNREPLIED] src=192.168.1.255 dst=192.168.1.117 sport=1034 dport=1034 mark=0 zone=0 use=2
+ipv4     2 tcp      6 4 CLOSE src=192.168.1.53 dst=192.0.2.1 sport=1035 dport=443 src=192.0.2.1 dst=192.168.1.53 sport=443 dport=1035 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 2 TIME_WAIT src=192.168.1.117 dst=192.168.1.53 sport=1036 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1036 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 7 CLOSE src=192.168.1.53 dst=192.0.2.2 sport=1037 dport=443 src=192.0.2.2 dst=192.168.1.53 sport=443 dport=1037 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 12 src=192.168.1.1 dst=255.255.255.255 sport=1038 dport=1039 [UNREPLIED] src=255.255.255.255 dst=192.168.1.1 sport=1039 dport=1038 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.18.0.1 dst=239.255.255.250 sport=1040 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.18.0.1 sport=1041 dport=1040 mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=1042 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1042 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.0.1 sport=1029 dport=1043 [UNREPLIED] src=172.18.0.1 dst=192.168.1.53 sport=1043 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 15 src=192.168.1.137 dst=224.0.0.251 sport=1044 dport=1044 [UNREPLIED] src=224.0.0.251 dst=192.168.1.137 sport=1044 dport=1044 mark=0 zone=0 use=2
+ipv4     2 udp      17 0 src=192.168.1.33 dst=224.0.0.251 sport=1044 dport=1044 [UNREPLIED] src=224.0.0.251 dst=192.168.1.33 sport=1044 dport=1044 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431997 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1045 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1045 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1046 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1046 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=1047 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1047 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1048 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1048 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 7 CLOSE src=192.168.1.53 dst=192.0.2.3 sport=1049 dport=443 src=192.0.2.3 dst=192.168.1.53 sport=443 dport=1049 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 45 CLOSE_WAIT src=172.18.0.3 dst=172.18.0.7 sport=1050 dport=1051 [UNREPLIED] src=172.18.0.7 dst=172.18.0.3 sport=1051 dport=1050 mark=0 zone=0 use=2
+ipv4     2 udp      17 8 src=192.168.1.1 dst=224.0.0.251 sport=1052 dport=1044 [UNREPLIED] src=224.0.0.251 dst=192.168.1.1 sport=1044 dport=1052 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1053 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1053 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=192.168.1.53 dst=192.168.1.255 sport=1054 dport=1055 [UNREPLIED] src=192.168.1.255 dst=192.168.1.53 sport=1055 dport=1054 mark=0 zone=0 use=2
+ipv4     2 udp      17 23 src=192.168.1.53 dst=192.168.1.1 sport=1056 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1056 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1043 dport=1029 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1029 dport=1043 mark=0 zone=0 use=2
+ipv4     2 tcp      6 3 CLOSE src=192.168.1.53 dst=192.0.2.1 sport=1057 dport=443 src=192.0.2.1 dst=192.168.1.53 sport=443 dport=1057 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.22.0.1 dst=172.22.0.1 sport=1029 dport=1058 [UNREPLIED] src=172.22.0.1 dst=192.168.1.53 sport=1058 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=192.168.1.53 dst=192.168.1.53 sport=1029 dport=1059 [UNREPLIED] src=192.168.1.53 dst=192.168.1.53 sport=1059 dport=1029 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431812 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1060 dport=445 src=192.168.1.53 dst=192.168.1.117 sport=445 dport=1060 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.20.0.1 dst=172.20.255.255 sport=1061 dport=1055 [UNREPLIED] src=172.20.255.255 dst=172.20.0.1 sport=1055 dport=1061 mark=0 zone=0 use=2
+ipv4     2 udp      17 14 src=172.18.0.2 dst=192.168.1.1 sport=1062 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1062 mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=1063 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1063 mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=1064 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1064 mark=0 zone=0 use=2
+ipv4     2 udp      17 23 src=192.168.1.53 dst=192.168.1.1 sport=1065 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1065 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431993 ESTABLISHED src=192.168.1.1 dst=192.168.1.53 sport=1066 dport=1028 src=192.168.1.53 dst=192.168.1.1 sport=1028 dport=1066 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 24 src=192.168.1.53 dst=192.168.1.1 sport=1067 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1067 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.19.0.1 dst=172.19.255.255 sport=1068 dport=1029 [UNREPLIED] src=172.19.255.255 dst=172.19.0.1 sport=1029 dport=1068 mark=0 zone=0 use=2
+ipv4     2 tcp      6 62 TIME_WAIT src=192.168.1.117 dst=192.168.1.53 sport=1069 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1069 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 14 src=172.18.0.2 dst=192.168.1.1 sport=1070 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1070 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.21.0.1 dst=172.21.255.255 sport=1071 dport=1055 [UNREPLIED] src=172.21.255.255 dst=172.21.0.1 sport=1055 dport=1071 mark=0 zone=0 use=2
+ipv4     2 udp      17 0 src=0.0.0.0 dst=255.255.255.255 sport=68 dport=67 [UNREPLIED] src=255.255.255.255 dst=0.0.0.0 sport=67 dport=68 mark=0 zone=0 use=2
+ipv4     2 udp      17 24 src=192.168.1.53 dst=192.168.1.1 sport=1072 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1072 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=127.0.0.1 dst=127.255.255.255 sport=1073 dport=1029 [UNREPLIED] src=127.255.255.255 dst=127.0.0.1 sport=1029 dport=1073 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.22.0.1 dst=172.22.255.255 sport=1058 dport=1029 [UNREPLIED] src=172.22.255.255 dst=172.22.0.1 sport=1029 dport=1058 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.21.0.1 dst=239.255.255.250 sport=1074 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.21.0.1 sport=1041 dport=1074 mark=0 zone=0 use=2
+ipv4     2 udp      17 21 src=192.168.1.158 dst=239.255.255.250 sport=1075 dport=1041 [UNREPLIED] src=239.255.255.250 dst=192.168.1.158 sport=1041 dport=1075 mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=1076 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1076 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431996 ESTABLISHED src=172.23.0.2 dst=192.0.2.4 sport=1077 dport=443 src=192.0.2.4 dst=192.168.1.53 sport=443 dport=1077 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 6 CLOSE src=192.168.1.53 dst=192.0.2.5 sport=1078 dport=443 src=192.0.2.5 dst=192.168.1.53 sport=443 dport=1078 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=127.0.0.1 dst=127.255.255.255 sport=1079 dport=1055 [UNREPLIED] src=127.255.255.255 dst=127.0.0.1 sport=1055 dport=1079 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431991 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1080 dport=22 src=192.168.1.53 dst=192.168.1.117 sport=22 dport=1080 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.23.0.1 dst=172.23.0.1 sport=1029 dport=1081 [UNREPLIED] src=172.23.0.1 dst=192.168.1.53 sport=1081 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 27 src=192.168.1.53 dst=192.168.1.1 sport=1082 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1082 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.20.0.1 dst=239.255.255.250 sport=1083 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.20.0.1 sport=1041 dport=1083 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431968 ESTABLISHED src=172.17.0.2 dst=192.0.2.6 sport=1084 dport=443 src=192.0.2.6 dst=192.168.1.53 sport=443 dport=1084 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 1 src=192.168.1.1 dst=255.255.255.255 sport=1085 dport=1039 [UNREPLIED] src=255.255.255.255 dst=192.168.1.1 sport=1039 dport=1085 mark=0 zone=0 use=2
+ipv4     2 udp      17 8 src=192.168.1.53 dst=192.168.1.1 sport=1044 dport=1052 [UNREPLIED] src=192.168.1.1 dst=192.168.1.53 sport=1052 dport=1044 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=192.168.1.53 dst=239.255.255.250 sport=1086 dport=1041 [UNREPLIED] src=239.255.255.250 dst=192.168.1.53 sport=1041 dport=1086 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431997 ESTABLISHED src=172.23.0.2 dst=192.0.2.7 sport=1087 dport=80 src=192.0.2.7 dst=192.168.1.53 sport=80 dport=1087 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1088 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1088 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.21.0.1 dst=172.21.255.255 sport=1030 dport=1029 [UNREPLIED] src=172.21.255.255 dst=172.21.0.1 sport=1029 dport=1030 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.22.0.1 dst=239.255.255.250 sport=1089 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.22.0.1 sport=1041 dport=1089 mark=0 zone=0 use=2
+ipv4     2 tcp      6 5 CLOSE src=192.168.1.53 dst=192.0.2.8 sport=1090 dport=443 src=192.0.2.8 dst=192.168.1.53 sport=443 dport=1090 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 106 TIME_WAIT src=192.168.1.117 dst=192.168.1.53 sport=1091 dport=22 src=192.168.1.53 dst=192.168.1.117 sport=22 dport=1091 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 21 src=192.168.1.71 dst=192.168.1.53 sport=1041 dport=1086 [UNREPLIED] src=192.168.1.53 dst=192.168.1.71 sport=1086 dport=1041 mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=1092 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1092 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.23.0.1 dst=172.23.255.255 sport=1081 dport=1029 [UNREPLIED] src=172.23.255.255 dst=172.23.0.1 sport=1029 dport=1081 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431990 ESTABLISHED src=192.168.1.53 dst=192.0.2.9 sport=1093 dport=443 src=192.0.2.9 dst=192.168.1.53 sport=443 dport=1093 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.22.0.1 dst=172.22.255.255 sport=1094 dport=1055 [UNREPLIED] src=172.22.255.255 dst=172.22.0.1 sport=1055 dport=1094 mark=0 zone=0 use=2
+ipv4     2 udp      17 27 src=192.168.1.53 dst=192.168.1.1 sport=3490 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=3490 mark=0 zone=0 use=2
+ipv4     2 tcp      6 113 TIME_WAIT src=192.168.1.53 dst=198.18.0.118 sport=3491 dport=443 src=198.18.0.118 dst=192.168.1.53 sport=443 dport=3491 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=3492 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=3492 mark=0 zone=0 use=2
+ipv4     2 tcp      6 45 CLOSE_WAIT src=172.18.0.3 dst=172.18.0.5 sport=1050 dport=1187 [UNREPLIED] src=172.18.0.5 dst=172.18.0.3 sport=1187 dport=1050 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.23.0.1 dst=172.23.255.255 sport=1095 dport=1055 [UNREPLIED] src=172.23.255.255 dst=172.23.0.1 sport=1055 dport=1095 mark=0 zone=0 use=2
+ipv4     2 tcp      6 7 CLOSE src=192.168.1.53 dst=192.0.2.3 sport=1096 dport=443 src=192.0.2.3 dst=192.168.1.53 sport=443 dport=1096 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=1097 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1097 mark=0 zone=0 use=2
+ipv4     2 udp      17 14 src=172.18.0.2 dst=192.168.1.1 sport=1098 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1098 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431999 ESTABLISHED src=192.168.1.117 dst=192.168.1.53 sport=1099 dport=80 src=192.168.1.53 dst=192.168.1.117 sport=80 dport=1099 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 tcp      6 431927 ESTABLISHED src=127.0.0.1 dst=127.0.0.1 sport=1100 dport=1101 src=127.0.0.1 dst=127.0.0.1 sport=1101 dport=1100 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=1102 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1102 mark=0 zone=0 use=2
+ipv4     2 udp      17 14 src=172.18.0.2 dst=192.168.1.1 sport=1103 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1103 mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.53 dst=192.168.1.1 sport=1104 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1104 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=192.168.1.247 dst=224.0.0.251 sport=1044 dport=1044 [UNREPLIED] src=224.0.0.251 dst=192.168.1.247 sport=1044 dport=1044 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.23.0.1 dst=239.255.255.250 sport=1105 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.23.0.1 sport=1041 dport=1105 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.19.0.1 dst=172.19.255.255 sport=1106 dport=1055 [UNREPLIED] src=172.19.255.255 dst=172.19.0.1 sport=1055 dport=1106 mark=0 zone=0 use=2
+ipv4     2 tcp      6 104 TIME_WAIT src=172.18.0.2 dst=192.0.2.10 sport=1107 dport=443 src=192.0.2.10 dst=192.168.1.53 sport=443 dport=1107 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 4 src=192.168.1.117 dst=239.255.255.250 sport=1108 dport=1041 [UNREPLIED] src=239.255.255.250 dst=192.168.1.117 sport=1041 dport=1108 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=192.168.1.158 dst=255.255.255.255 sport=1109 dport=1110 [UNREPLIED] src=255.255.255.255 dst=192.168.1.158 sport=1110 dport=1109 mark=0 zone=0 use=2
+ipv4     2 udp      17 26 src=192.168.1.53 dst=192.168.1.1 sport=1111 dport=53 src=192.168.1.1 dst=192.168.1.53 sport=53 dport=1111 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.20.0.1 dst=172.20.0.1 sport=1029 dport=1031 [UNREPLIED] src=172.20.0.1 dst=192.168.1.53 sport=1031 dport=1029 mark=0 zone=0 use=2
+ipv4     2 tcp      6 431998 ESTABLISHED src=127.0.0.1 dst=127.0.0.1 sport=1112 dport=1101 src=127.0.0.1 dst=127.0.0.1 sport=1101 dport=1112 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=127.0.0.1 dst=127.0.0.1 sport=1029 dport=1073 [UNREPLIED] src=127.0.0.1 dst=127.0.0.1 sport=1073 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 19 src=172.19.0.1 dst=239.255.255.250 sport=1114 dport=1041 [UNREPLIED] src=239.255.255.250 dst=172.19.0.1 sport=1041 dport=1114 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.18.0.1 dst=172.18.255.255 sport=1115 dport=1055 [UNREPLIED] src=172.18.255.255 dst=172.18.0.1 sport=1055 dport=1115 mark=0 zone=0 use=2
+ipv4     2 tcp      6 45 CLOSE_WAIT src=172.18.0.3 dst=172.18.0.6 sport=1050 dport=1116 [UNREPLIED] src=172.18.0.6 dst=172.18.0.3 sport=1116 dport=1050 mark=0 zone=0 use=2
+ipv4     2 tcp      6 7 CLOSE src=192.168.1.53 dst=192.0.2.11 sport=1117 dport=443 src=192.0.2.11 dst=192.168.1.53 sport=443 dport=1117 [ASSURED] mark=0 zone=0 use=2
+ipv4     2 udp      17 25 src=192.168.1.145 dst=224.0.0.251 sport=1044 dport=1044 [UNREPLIED] src=224.0.0.251 dst=192.168.1.145 sport=1044 dport=1044 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=172.19.0.1 dst=172.19.0.1 sport=1029 dport=1068 [UNREPLIED] src=172.19.0.1 dst=192.168.1.53 sport=1068 dport=1029 mark=0 zone=0 use=2
+ipv4     2 udp      17 22 src=192.168.1.1 dst=255.255.255.255 sport=3493 dport=1039 [UNREPLIED] src=255.255.255.255 dst=192.168.1.1 sport=1039 dport=3493 mark=0 zone=0 use=2
+ipv4     2 udp      17 29 src=192.168.1.53 dst=192.168.1.255 sport=1059 dport=1029 [UNREPLIED] src=192.168.1.255 dst=192.168.1.53 sport=1029 dport=1059 mark=0 zone=0 use=2
