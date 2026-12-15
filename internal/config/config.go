@@ -168,10 +168,6 @@ func parseBool(value string) (bool, error) {
 }
 
 func parseProviders(value string) ([]*url.URL, error) {
-	if value == "" {
-		return nil, nil
-	}
-
 	var providerURLs []*url.URL
 	for entry := range strings.SplitSeq(value, ",") {
 		trimmedEntry := strings.TrimSpace(entry)
