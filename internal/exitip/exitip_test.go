@@ -64,9 +64,10 @@ func TestCheckTakesTheMajorityAnswer(t *testing.T) {
 		{"all differ", []netip.Addr{exitIP, otherIP, thirdIP}, OutcomeNoMajority, noAnswer, 3},
 		{"two differ and one fails", []netip.Addr{exitIP, otherIP, noAnswer}, OutcomeNoMajority, noAnswer, 3},
 		{"only one answers", []netip.Addr{noAnswer, exitIP, noAnswer}, OutcomeFailed, noAnswer, 0},
-		{"none answer, so the third isn't asked", []netip.Addr{noAnswer, noAnswer, noAnswer}, OutcomeFailed, noAnswer, 2},
+		{"none answer", []netip.Addr{noAnswer, noAnswer, noAnswer}, OutcomeFailed, noAnswer, 3},
 		{"a single provider answers", []netip.Addr{exitIP}, OutcomeFound, exitIP, 1},
 		{"two providers disagree", []netip.Addr{exitIP, otherIP}, OutcomeNoMajority, noAnswer, 2},
+		{"of four, two agree, one differs and one fails", []netip.Addr{exitIP, otherIP, exitIP, noAnswer}, OutcomeNoMajority, noAnswer, 4},
 	}
 
 	for _, test := range tests {

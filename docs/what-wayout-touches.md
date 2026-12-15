@@ -140,8 +140,8 @@ proxy isn't checked.
 
 A check asks the providers in its list one at a time, in random order, and
 stops as soon as more than half of the list agree on an address (two of the
-default three) or as soon as that can no longer happen. The result is one
-of:
+default three). Otherwise it asks every provider in the list. The result is
+one of:
 
 - **Exit IP found:** more than half of the list gave the same address.
 - **No majority:** enough providers answered, but too few of them agree.

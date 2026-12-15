@@ -160,18 +160,14 @@ func (checker *Checker) check(ctx context.Context, route Route) Result {
 
 	result := Result{Route: route, CheckedAt: time.Now(), Outcome: OutcomeFailed}
 	answerCounts := map[netip.Addr]int{}
-	answeredCount, mostAgreeing := 0, 0
-	for askedCount, providerIndex := range rand.Perm(len(providerURLs)) {
-		if mostAgreeing+len(providerURLs)-askedCount < majority {
-			break
-		}
+	answeredCount := 0
+	for _, providerIndex := range rand.Perm(len(providerURLs)) {
 		address := checker.askProvider(ctx, route, providerURLs[providerIndex])
 		if !address.IsValid() {
 			continue
 		}
 		answeredCount++
 		answerCounts[address]++
-		mostAgreeing = max(mostAgreeing, answerCounts[address])
 		if answerCounts[address] >= majority {
 			result.Outcome = OutcomeFound
 			result.ExitIP = address
