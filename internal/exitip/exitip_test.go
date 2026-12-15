@@ -25,9 +25,30 @@ var (
 	otherIP     = netip.MustParseAddr("203.0.113.8")
 	thirdIP     = netip.MustParseAddr("203.0.113.9")
 	noAnswer    = netip.Addr{}
-	proxyRouteA = ProxyRoute(probe.ProtocolHTTP, netip.MustParseAddrPort("172.18.0.5:8888"))
-	proxyRouteB = ProxyRoute(probe.ProtocolSOCKS5, netip.MustParseAddrPort("172.18.0.6:1080"))
+	proxyRouteA = mustProxyRoute(probe.ProtocolHTTP, "172.18.0.5:8888")
+	proxyRouteB = mustProxyRoute(probe.ProtocolSOCKS5, "172.18.0.6:1080")
 )
+
+func TestProxyRouteRefusesWhatIsNotAProxy(t *testing.T) {
+	endpoint := netip.MustParseAddrPort("172.18.0.5:8888")
+	tests := []struct {
+		name     string
+		protocol probe.Protocol
+		endpoint netip.AddrPort
+	}{
+		{"no protocol or endpoint", "", netip.AddrPort{}},
+		{"no protocol", "", endpoint},
+		{"unknown protocol", "socks4", endpoint},
+		{"no endpoint", probe.ProtocolHTTP, netip.AddrPort{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if route, err := ProxyRoute(test.protocol, test.endpoint); err == nil {
+				t.Errorf("ProxyRoute(%q, %v) = %+v, want an error", test.protocol, test.endpoint, route)
+			}
+		})
+	}
+}
 
 func TestCheckTakesTheMajorityAnswer(t *testing.T) {
 	tests := []struct {
@@ -107,7 +128,7 @@ func TestCheckAsksDirectProvidersDirectlyAndTunnelProvidersThroughTheProxy(t *te
 		_, _ = io.WriteString(writer, otherIP.String()+"\n")
 	}))
 	t.Cleanup(proxy.Close)
-	proxyRoute := ProxyRoute(probe.ProtocolHTTP, netip.MustParseAddrPort(proxy.Listener.Addr().String()))
+	proxyRoute := mustProxyRoute(probe.ProtocolHTTP, proxy.Listener.Addr().String())
 
 	checker, err := NewChecker(config.Config{ExitIPCheck: true, IPProvidersDirect: directProviderURLs, IPProvidersTunnel: tunnelProviderURLs}, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -305,6 +326,14 @@ func TestNewCheckerNeedsBothProviderListsWhenOn(t *testing.T) {
 			t.Errorf("NewChecker(%+v) succeeded, want an error", settings)
 		}
 	}
+}
+
+func mustProxyRoute(protocol probe.Protocol, endpoint string) Route {
+	route, err := ProxyRoute(protocol, netip.MustParseAddrPort(endpoint))
+	if err != nil {
+		panic(err)
+	}
+	return route
 }
 
 func newTestChecker(t *testing.T, settings config.Config) *Checker {

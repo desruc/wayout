@@ -3,6 +3,7 @@ package exitip
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
@@ -34,8 +35,14 @@ func DirectRoute() Route {
 	return Route{}
 }
 
-func ProxyRoute(protocol probe.Protocol, endpoint netip.AddrPort) Route {
-	return Route{proxyProtocol: protocol, proxyEndpoint: endpoint}
+func ProxyRoute(protocol probe.Protocol, endpoint netip.AddrPort) (Route, error) {
+	if protocol != probe.ProtocolHTTP && protocol != probe.ProtocolSOCKS5 {
+		return Route{}, fmt.Errorf("proxy protocol %q is neither %s nor %s", protocol, probe.ProtocolHTTP, probe.ProtocolSOCKS5)
+	}
+	if !endpoint.IsValid() {
+		return Route{}, errors.New("proxy endpoint is not a valid address and port")
+	}
+	return Route{proxyProtocol: protocol, proxyEndpoint: endpoint}, nil
 }
 
 type Outcome int
