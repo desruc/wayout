@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -43,6 +44,27 @@ func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 	} {
 		if got := queryStrings(t, store, check.query); !slices.Equal(got, check.want) {
 			t.Errorf("%s = %v, want %v", check.query, got, check.want)
+		}
+	}
+}
+
+func TestDeleteBeforeSkipsEmptyHoursBeforeTheCutoff(t *testing.T) {
+	store := openStore(t, t.TempDir())
+	containerID := insertContainers(t, store, "sonarr")["sonarr"]
+	zeroTimeSecond := time.Time{}.Unix()
+	insertMinuteRows(t, store, containerID, zeroTimeSecond, "direct", nil)
+	execute(t, store, "INSERT INTO exit_ip_checks (checked_at, route_kind, exit_address) VALUES (?, 'direct', '203.0.113.9')", zeroTimeSecond)
+	insertMinuteRows(t, store, containerID, retentionCutoff.Unix()-60, "direct", nil)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := store.DeleteBefore(ctx, retentionCutoff); err != nil {
+		t.Fatalf("DeleteBefore with rows from year 1 and just before the cutoff: %v", err)
+	}
+
+	for _, table := range []string{"traffic_minute", "connections_minute", "route_snapshots", "exit_ip_checks"} {
+		if rowCount := queryStrings(t, store, "SELECT count(*) FROM "+table); !slices.Equal(rowCount, []string{"0"}) {
+			t.Errorf("%s has %v rows, want 0", table, rowCount)
 		}
 	}
 }

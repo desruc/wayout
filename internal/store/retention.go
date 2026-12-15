@@ -43,16 +43,17 @@ WHERE NOT EXISTS (SELECT 1 FROM connections_minute WHERE container_id = containe
 func (store *Store) DeleteBefore(ctx context.Context, cutoff time.Time) error {
 	cutoffSecond := cutoff.Unix()
 
-	var oldestSecond sql.NullInt64
-	if err := store.database.QueryRowContext(ctx, oldestRecordedSecondQuery).Scan(&oldestSecond); err != nil {
-		return fmt.Errorf("find the oldest recorded time: %w", err)
-	}
-	if oldestSecond.Valid {
-		for windowEnd := oldestSecond.Int64; windowEnd < cutoffSecond; {
-			windowEnd = min(windowEnd+deletionWindowSeconds, cutoffSecond)
-			if err := store.deleteRowsBefore(ctx, windowEnd); err != nil {
-				return fmt.Errorf("delete rows before %s: %w", time.Unix(windowEnd, 0).UTC().Format(time.RFC3339), err)
-			}
+	for {
+		var oldestSecond sql.NullInt64
+		if err := store.database.QueryRowContext(ctx, oldestRecordedSecondQuery).Scan(&oldestSecond); err != nil {
+			return fmt.Errorf("find the oldest recorded time: %w", err)
+		}
+		if !oldestSecond.Valid || oldestSecond.Int64 >= cutoffSecond {
+			break
+		}
+		windowEnd := min(oldestSecond.Int64+deletionWindowSeconds, cutoffSecond)
+		if err := store.deleteRowsBefore(ctx, windowEnd); err != nil {
+			return fmt.Errorf("delete rows before %s: %w", time.Unix(windowEnd, 0).UTC().Format(time.RFC3339), err)
 		}
 	}
 
