@@ -46,10 +46,12 @@ func Load(environ []string) (Config, error) {
 		LogLevel:          readValue(reader, "WAYOUT_LOG_LEVEL", "info", parseLogLevel),
 	}
 
-	for _, directURL := range config.IPProvidersDirect {
-		for _, tunnelURL := range config.IPProvidersTunnel {
-			if strings.EqualFold(directURL.Hostname(), tunnelURL.Hostname()) {
-				reader.errs = append(reader.errs, fmt.Errorf("WAYOUT_IP_PROVIDERS_DIRECT and WAYOUT_IP_PROVIDERS_TUNNEL both list %s, which would let it link this server's own IP to the VPN's; list different providers in each", directURL.Hostname()))
+	if config.ExitIPCheck {
+		for _, directURL := range config.IPProvidersDirect {
+			for _, tunnelURL := range config.IPProvidersTunnel {
+				if strings.EqualFold(directURL.Hostname(), tunnelURL.Hostname()) {
+					reader.errs = append(reader.errs, fmt.Errorf("WAYOUT_IP_PROVIDERS_DIRECT and WAYOUT_IP_PROVIDERS_TUNNEL both list %s, which would let it link this server's own IP to the VPN's; list different providers in each", directURL.Hostname()))
+				}
 			}
 		}
 	}

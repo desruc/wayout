@@ -129,6 +129,13 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestLoadAllowsAHostInBothProviderListsWhenExitIPChecksAreOff(t *testing.T) {
+	_, err := Load([]string{"WAYOUT_EXIT_IP_CHECK=false", "WAYOUT_IP_PROVIDERS_TUNNEL=https://am.i.mullvad.net/ip"})
+	if err != nil {
+		t.Errorf("Load: %v", err)
+	}
+}
+
 func TestLoadRejectsUnknownWayoutVariables(t *testing.T) {
 	_, err := Load([]string{"WAYOUT_RETENTON=7d", "DOCKER_CONFIG=/root/.docker"})
 
