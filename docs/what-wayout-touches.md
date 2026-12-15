@@ -80,7 +80,7 @@ and setting a variable replaces its whole list.
 
 | Provider | URL | Run by |
 | --- | --- | --- |
-| icanhazip | `https://icanhazip.com/` | Cloudflare |
+| icanhazip | `https://ipv4.icanhazip.com/` | Cloudflare |
 | AWS checkip | `https://checkip.amazonaws.com/` | Amazon Web Services |
 | ipinfo | `https://ipinfo.io/ip` | IPinfo, hosted by Google |
 
@@ -94,6 +94,10 @@ the proxy, never directly.
   port. Over `http://`, it sees the whole request and answer and could change
   the answer, so `https://` providers are the safer choice.
 - Wayout doesn't look up the provider's name in DNS. The proxy does.
+- Each default host name has IPv4 addresses only. Wayout can't tell the
+  proxy which to use, so a host with both could answer with the VPN's IPv6
+  address while the others answer with its IPv4 one, and they wouldn't
+  agree.
 
 ### Direct providers
 

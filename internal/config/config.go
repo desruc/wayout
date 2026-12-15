@@ -42,7 +42,7 @@ func Load(environ []string) (Config, error) {
 		ProxyProbe:        readValue(reader, "WAYOUT_PROXY_PROBE", "true", parseBool),
 		ExitIPCheck:       readValue(reader, "WAYOUT_EXIT_IP_CHECK", "true", parseBool),
 		IPProvidersDirect: readValue(reader, "WAYOUT_IP_PROVIDERS_DIRECT", "https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/", parseProviders),
-		IPProvidersTunnel: readValue(reader, "WAYOUT_IP_PROVIDERS_TUNNEL", "https://icanhazip.com/,https://checkip.amazonaws.com/,https://ipinfo.io/ip", parseProviders),
+		IPProvidersTunnel: readValue(reader, "WAYOUT_IP_PROVIDERS_TUNNEL", "https://ipv4.icanhazip.com/,https://checkip.amazonaws.com/,https://ipinfo.io/ip", parseProviders),
 		LogLevel:          readValue(reader, "WAYOUT_LOG_LEVEL", "info", parseLogLevel),
 	}
 
