@@ -69,7 +69,7 @@ func TestRunLogsOutwardFeatures(t *testing.T) {
 
 	run(nil, environ, "v1.2.3", &stdout, &stderr)
 
-	want := `level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=default ip_providers_tunnel=https://user:xxxxx@ip.example.com/,http://<redacted>/ip`
+	want := `level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/ ip_providers_tunnel=https://user:xxxxx@ip.example.com/,http://<redacted>/ip`
 	if !bytes.Contains(stderr.Bytes(), []byte(want)) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
 	}

@@ -2,10 +2,8 @@ package probe
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"io"
 	"maps"
 	"math/rand/v2"
 	"net"
@@ -13,20 +11,17 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/ipecho"
 )
 
 const (
 	cacheDuration         = 5 * time.Minute
 	defaultAttemptTimeout = 10 * time.Second
-	dialTimeout           = 5 * time.Second
-	userAgent             = "curl/8.7.1"
-	longestAnswerLength   = 64
 )
 
 type Verdict int
@@ -126,11 +121,11 @@ func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, pr
 
 	answer := prober.fetch(ctx, transport, providerURL)
 	switch {
-	case answer.exitIP.IsValid():
-		return Result{Verdict: VerdictProxy, Protocol: ProtocolHTTP, ExitIP: answer.exitIP}
-	case connectStatus.Load() == http.StatusProxyAuthRequired || answer.status == http.StatusProxyAuthRequired:
+	case answer.Address.IsValid():
+		return Result{Verdict: VerdictProxy, Protocol: ProtocolHTTP, ExitIP: answer.Address}
+	case connectStatus.Load() == http.StatusProxyAuthRequired || answer.Status == http.StatusProxyAuthRequired:
 		return Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolHTTP}
-	case providerURL.Scheme == "https" && answer.status != 0:
+	case providerURL.Scheme == "https" && answer.Status != 0:
 		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
 	case slices.Contains([]int64{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, connectStatus.Load()):
 		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
@@ -142,9 +137,9 @@ func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, pr
 func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
 	greetingReply := &firstBytesRecorder{limit: 2}
 	transport := prober.newTransport(ProtocolSOCKS5, endpoint)
-	dialer := &net.Dialer{Timeout: dialTimeout}
+	dialContext := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		connection, err := dialer.DialContext(ctx, network, address)
+		connection, err := dialContext(ctx, network, address)
 		if err != nil {
 			return nil, err
 		}
@@ -154,8 +149,8 @@ func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, 
 	answer := prober.fetch(ctx, transport, providerURL)
 	reply := greetingReply.recorded()
 	switch {
-	case answer.exitIP.IsValid():
-		return Result{Verdict: VerdictProxy, Protocol: ProtocolSOCKS5, ExitIP: answer.exitIP}
+	case answer.Address.IsValid():
+		return Result{Verdict: VerdictProxy, Protocol: ProtocolSOCKS5, ExitIP: answer.Address}
 	case len(reply) < 2 || reply[0] != 5:
 		return Result{Verdict: VerdictNotProxy}
 	case reply[1] != 0:
@@ -166,55 +161,13 @@ func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, 
 }
 
 func (prober *Prober) newTransport(protocol Protocol, endpoint netip.AddrPort) *http.Transport {
-	return &http.Transport{
-		Proxy:              http.ProxyURL(&url.URL{Scheme: string(protocol), Host: endpoint.String()}),
-		DialContext:        (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		ProxyConnectHeader: http.Header{"User-Agent": {userAgent}},
-		TLSClientConfig:    &tls.Config{RootCAs: prober.rootCAs},
-		DisableCompression: true,
-	}
+	return ipecho.NewProxyTransport(&url.URL{Scheme: string(protocol), Host: endpoint.String()}, prober.rootCAs)
 }
 
-type providerAnswer struct {
-	status int
-	exitIP netip.Addr
-}
-
-func (prober *Prober) fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) providerAnswer {
+func (prober *Prober) fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) ipecho.Answer {
 	ctx, cancel := context.WithTimeout(ctx, prober.attemptTimeout)
 	defer cancel()
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, providerURL.String(), nil)
-	if err != nil {
-		return providerAnswer{}
-	}
-	request.Header = http.Header{"User-Agent": {userAgent}, "Accept": {"*/*"}}
-
-	response, err := client.Do(request)
-	if err != nil {
-		return providerAnswer{}
-	}
-	defer func() { _ = response.Body.Close() }()
-
-	answer := providerAnswer{status: response.StatusCode}
-	if response.StatusCode != http.StatusOK {
-		return answer
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, longestAnswerLength))
-	if err != nil {
-		return answer
-	}
-	if exitIP, err := netip.ParseAddr(strings.TrimSpace(string(body))); err == nil {
-		answer.exitIP = exitIP.Unmap()
-	}
-	return answer
+	return ipecho.Fetch(ctx, transport, providerURL)
 }
 
 type firstBytesRecorder struct {

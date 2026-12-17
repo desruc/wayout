@@ -41,9 +41,21 @@ func Load(environ []string) (Config, error) {
 		Retention:         readValue(reader, "WAYOUT_RETENTION", "30d", parseRetention),
 		ProxyProbe:        readValue(reader, "WAYOUT_PROXY_PROBE", "true", parseBool),
 		ExitIPCheck:       readValue(reader, "WAYOUT_EXIT_IP_CHECK", "true", parseBool),
-		IPProvidersDirect: readValue(reader, "WAYOUT_IP_PROVIDERS_DIRECT", "", parseProviders),
-		IPProvidersTunnel: readValue(reader, "WAYOUT_IP_PROVIDERS_TUNNEL", "https://icanhazip.com/,https://checkip.amazonaws.com/,https://ipinfo.io/ip", parseProviders),
+		IPProvidersDirect: readValue(reader, "WAYOUT_IP_PROVIDERS_DIRECT", "https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/", parseProviders),
+		IPProvidersTunnel: readValue(reader, "WAYOUT_IP_PROVIDERS_TUNNEL", "https://ipv4.icanhazip.com/,https://checkip.amazonaws.com/,https://ipinfo.io/ip", parseProviders),
 		LogLevel:          readValue(reader, "WAYOUT_LOG_LEVEL", "info", parseLogLevel),
+	}
+
+	if config.ExitIPCheck {
+		for _, directURL := range config.IPProvidersDirect {
+			for _, tunnelURL := range config.IPProvidersTunnel {
+				directHost := "." + strings.ToLower(directURL.Hostname())
+				tunnelHost := "." + strings.ToLower(tunnelURL.Hostname())
+				if strings.HasSuffix(directHost, tunnelHost) || strings.HasSuffix(tunnelHost, directHost) {
+					reader.errs = append(reader.errs, fmt.Errorf("WAYOUT_IP_PROVIDERS_DIRECT lists %s and WAYOUT_IP_PROVIDERS_TUNNEL lists %s, which is the same host or a subdomain of it, so one provider could link this server's own IP to the VPN's; list different providers in each", directURL.Hostname(), tunnelURL.Hostname()))
+				}
+			}
+		}
 	}
 
 	for _, unknownName := range reader.unreadWayoutNames() {
@@ -156,10 +168,6 @@ func parseBool(value string) (bool, error) {
 }
 
 func parseProviders(value string) ([]*url.URL, error) {
-	if value == "" {
-		return nil, nil
-	}
-
 	var providerURLs []*url.URL
 	for entry := range strings.SplitSeq(value, ",") {
 		trimmedEntry := strings.TrimSpace(entry)

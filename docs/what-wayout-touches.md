@@ -62,39 +62,105 @@ against a running proxy yet.
 
 For each request: who it goes to, how often, and what it reveals.
 
-### IP-echo providers, through a proxy probe
+Wayout asks IP-echo providers which IP address a request arrives from. It
+keeps two separate lists of them: tunnel providers, asked only through a
+proxy, and direct providers, asked only from the server itself. A provider in
+both lists could link the server's real IP to the IP of the VPN behind its
+proxy, so when exit-IP checks are on, Wayout refuses to start if one list
+has the same host name as the other, or a subdomain of it, such as
+`icanhazip.com` and `ipv4.icanhazip.com`. It can't tell when two otherwise
+unrelated host names are run by the same company, so the defaults below share
+none.
 
-Each [probe](#probes), once something runs it, asks one IP-echo provider
-which IP address the request arrives from. The request goes through the
-endpoint being probed, never directly, so the provider sees the proxy's exit
-IP, not the server's. The provider is picked at random from
-`WAYOUT_IP_PROVIDERS_TUNNEL`, which defaults to:
+Any `http://` or `https://` URL that answers with just an IP address works,
+and setting a variable replaces its whole list.
+
+### Tunnel providers
+
+`WAYOUT_IP_PROVIDERS_TUNNEL` defaults to:
 
 | Provider | URL | Run by |
 | --- | --- | --- |
-| icanhazip | `https://icanhazip.com/` | Cloudflare |
+| icanhazip | `https://ipv4.icanhazip.com/` | Cloudflare |
 | AWS checkip | `https://checkip.amazonaws.com/` | Amazon Web Services |
-| ipinfo | `https://ipinfo.io/ip` | IPinfo |
+| ipinfo | `https://ipinfo.io/ip` | IPinfo, hosted by Google |
 
-Any `http://` or `https://` URL that answers with just an IP address works,
-and setting the variable replaces the whole list.
+They are asked by [probes](#probes) and by
+[exit-IP checks](#exit-ip-checks) of a proxy route. The request goes through
+the proxy, never directly.
 
-- **How often:** a probe sends at most one request per protocol it tries,
-  usually one in all, and an endpoint's result is reused for five minutes.
-- **What is sent:** an HTTP/1.1 `GET` with `Host`,
-  `User-Agent: curl/8.7.1` and `Accept: */*`, and no other headers, cookies
-  or body. A provider URL with `user:password@` also sends that username and
-  password in an `Authorization: Basic` header, which over `http://` the
-  proxy can read. Redirects are not followed. The TLS handshake is Go's, not
-  curl's, so a provider that fingerprints handshakes can tell the two apart.
 - **What the provider learns:** the proxy's exit IP, and when something
   behind it checked.
 - **What the proxy learns:** over `https://`, only the provider's name and
   port. Over `http://`, it sees the whole request and answer and could change
   the answer, so `https://` providers are the safer choice.
 - Wayout doesn't look up the provider's name in DNS. The proxy does.
+- Each default host name has IPv4 addresses only. Wayout can't tell the
+  proxy which to use, so a host with both could answer with the VPN's IPv6
+  address while the others answer with its IPv4 one, and they wouldn't
+  agree.
+
+### Direct providers
+
+`WAYOUT_IP_PROVIDERS_DIRECT` defaults to:
+
+| Provider | URL | Run by | What it says about logging |
+| --- | --- | --- | --- |
+| Mullvad | `https://am.i.mullvad.net/ip` | Mullvad VPN AB, hosted by 31173 Services AB in Sweden | Its [no-logging policy](https://mullvad.net/help/no-logging-data-policy/) says its nginx access logs don't contain IPs and are kept for up to 5 minutes. The policy doesn't name this host. |
+| ident.me | `https://v4.ident.me/` | Not stated, hosted by Hetzner in Germany | Nothing published. |
+| SeeIP | `https://ipv4.seeip.org/` | UNVIO, LLC | "No user information is ever logged no matter what." ([seeip.org](https://seeip.org/)) |
+
+They are asked only by the [exit-IP check](#exit-ip-checks) of the direct
+route, straight from the server.
+
+- **What the provider learns:** the server's real IP, and when it checked.
+- Wayout looks up the provider's name using the server's DNS resolver.
+- The request is sent over IPv4 only, whatever the provider supports. On a
+  server with both IPv4 and IPv6, providers would otherwise answer with
+  different addresses and never agree.
+
+### Every IP-echo request
+
+- **What is sent:** an HTTP/1.1 `GET` with `Host`,
+  `User-Agent: curl/8.7.1` and `Accept: */*`, and no other headers, cookies
+  or body. A provider URL with `user:password@` also sends that username and
+  password in an `Authorization: Basic` header, which over `http://` a
+  proxy can read. Redirects are not followed. The TLS handshake is Go's, not
+  curl's, so a provider that fingerprints handshakes can tell the two apart.
+- Each request gets 10 seconds, of which 5 to connect.
 - `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in Wayout's own
-  environment are ignored for these requests.
+  environment are ignored.
+
+## Exit-IP checks
+
+Nothing runs the exit-IP checker yet. Once it runs, it checks each route
+out of the server, not each container: the server itself, directly, and
+each proxy that probes found, through that proxy. A VPN container without a
+proxy isn't checked.
+
+A check asks the providers in its list one at a time, in random order, and
+stops as soon as more than half of the list agree on an address (two of the
+default three). Otherwise it asks every provider in the list. The result is
+one of:
+
+- **Exit IP found:** more than half of the list gave the same address.
+- **No majority:** enough providers answered, but too few of them agree.
+- **Failed:** too few providers answered to make a majority, such as one of
+  three. The provider or the VPN may be down.
+
+Wayout never logs the exit IP it finds. It logs a warning, without
+addresses, when a check finds no majority or fails.
+
+- **How often:** each proxy route every 8 to 12 minutes, and the direct
+  route every 25 to 35 minutes, each wait picked at random. Checks run one
+  at a time, with at least a minute between the end of one and the start of
+  the next, so a direct check and a proxy check never happen at the same
+  moment. A new route is checked as soon as that gap allows, usually within
+  two minutes of appearing.
+- **How many requests:** two or three per check with the default lists.
+
+With `WAYOUT_EXIT_IP_CHECK=false`, the checker sends nothing at all.
+`WAYOUT_PROXY_PROBE` controls probes separately.
 
 ## Probes
 
@@ -102,9 +168,11 @@ Nothing runs the prober yet. It probes the endpoint (an IP address and port)
 it is given. A later version will give it only endpoints that other
 containers already connect to.
 
-A probe asks the endpoint to fetch an IP-echo URL (see
-[Outbound requests](#outbound-requests)), first as an HTTP proxy and then as
-a SOCKS5 proxy, and stops at the first protocol the endpoint answers as:
+A probe asks the endpoint to fetch the URL of one
+[tunnel provider](#tunnel-providers), picked at random, first as an HTTP
+proxy and then as a SOCKS5 proxy, and stops at the first protocol the
+endpoint answers as. It sends at most one request to the provider per
+protocol, usually one in all.
 
 1. **HTTP proxy.** For an `https://` provider, Wayout sends `CONNECT` to the
    provider's host and port with only the `Host` and `User-Agent` headers,

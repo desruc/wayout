@@ -23,8 +23,13 @@ func TestLoadDefaults(t *testing.T) {
 		Retention:   30 * 24 * time.Hour,
 		ProxyProbe:  true,
 		ExitIPCheck: true,
+		IPProvidersDirect: []*url.URL{
+			mustParseURL(t, "https://am.i.mullvad.net/ip"),
+			mustParseURL(t, "https://v4.ident.me/"),
+			mustParseURL(t, "https://ipv4.seeip.org/"),
+		},
 		IPProvidersTunnel: []*url.URL{
-			mustParseURL(t, "https://icanhazip.com/"),
+			mustParseURL(t, "https://ipv4.icanhazip.com/"),
 			mustParseURL(t, "https://checkip.amazonaws.com/"),
 			mustParseURL(t, "https://ipinfo.io/ip"),
 		},
@@ -110,6 +115,9 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{"WAYOUT_IP_PROVIDERS_DIRECT=https://a.example/,", `but "" is not one`},
 		{"WAYOUT_IP_PROVIDERS_TUNNEL=ftp://a.example/", `but "ftp://a.example/" is not one`},
 		{"WAYOUT_IP_PROVIDERS_TUNNEL=https://a.example/ip https://b.example/ip", `but "https://a.example/ip https://b.example/ip" is not one`},
+		{"WAYOUT_IP_PROVIDERS_DIRECT=http://IPV4.ICANHAZIP.com:80/other", "WAYOUT_IP_PROVIDERS_DIRECT lists IPV4.ICANHAZIP.com and WAYOUT_IP_PROVIDERS_TUNNEL lists ipv4.icanhazip.com"},
+		{"WAYOUT_IP_PROVIDERS_DIRECT=https://icanhazip.com/", "WAYOUT_IP_PROVIDERS_DIRECT lists icanhazip.com and WAYOUT_IP_PROVIDERS_TUNNEL lists ipv4.icanhazip.com"},
+		{"WAYOUT_IP_PROVIDERS_TUNNEL=https://seeip.org/", "WAYOUT_IP_PROVIDERS_DIRECT lists ipv4.seeip.org and WAYOUT_IP_PROVIDERS_TUNNEL lists seeip.org"},
 		{"WAYOUT_LOG_LEVEL=verbose", `WAYOUT_LOG_LEVEL="verbose": want debug, info, warn or error`},
 	}
 
@@ -120,6 +128,20 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 				t.Errorf("Load error = %v, want it to contain %q", err, test.wantError)
 			}
 		})
+	}
+}
+
+func TestLoadAllowsAHostInBothProviderListsWhenExitIPChecksAreOff(t *testing.T) {
+	_, err := Load([]string{"WAYOUT_EXIT_IP_CHECK=false", "WAYOUT_IP_PROVIDERS_TUNNEL=https://am.i.mullvad.net/ip"})
+	if err != nil {
+		t.Errorf("Load: %v", err)
+	}
+}
+
+func TestLoadAllowsProviderHostsThatOnlyEndInTheSameLetters(t *testing.T) {
+	_, err := Load([]string{"WAYOUT_IP_PROVIDERS_DIRECT=https://myipinfo.io/"})
+	if err != nil {
+		t.Errorf("Load: %v", err)
 	}
 }
 

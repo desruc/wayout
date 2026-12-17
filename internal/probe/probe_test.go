@@ -21,7 +21,7 @@ import (
 var exitIP = netip.MustParseAddr("203.0.113.7")
 
 func TestProbeFindsHTTPProxy(t *testing.T) {
-	wantHeader := http.Header{"User-Agent": {userAgent}, "Accept": {"*/*"}}
+	wantHeader := http.Header{"User-Agent": {"curl/8.7.1"}, "Accept": {"*/*"}}
 
 	t.Run("https provider through CONNECT", func(t *testing.T) {
 		provider := startFakeProvider(t, "https", answerExitIP)
@@ -40,7 +40,7 @@ func TestProbeFindsHTTPProxy(t *testing.T) {
 		wantProxyRequests := []recordedRequest{{
 			method: http.MethodConnect,
 			target: provider.hostAndPort(),
-			header: http.Header{"User-Agent": {userAgent}},
+			header: http.Header{"User-Agent": {"curl/8.7.1"}},
 		}}
 		if !reflect.DeepEqual(proxyRequests, wantProxyRequests) {
 			t.Errorf("proxy received %+v, want %+v", proxyRequests, wantProxyRequests)
