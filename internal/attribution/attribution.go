@@ -60,7 +60,7 @@ func Read(procRoot string, containerInventory inventory.Inventory, logger *slog.
 		if err != nil {
 			return nil, fmt.Errorf("read the connection table of container %s at PID %d: %w", container.Name, container.PID, err)
 		}
-		if len(table.Entries) == 0 && table.Skipped == 0 && table.Malformed == 0 {
+		if len(table.Entries) == 0 {
 			untrackedNamespaces[container.Namespace] = true
 			continue
 		}
