@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/desruc/wayout/internal/config"
@@ -163,7 +164,7 @@ func TestReadNamespaceAndVPN(t *testing.T) {
 				writeNetDev(t, procRoot, pid, interfaceNames...)
 			}
 
-			inventory, err := Read(context.Background(), fakeDockerClient(t, test.containers), procRoot, discardLogger)
+			inventory, err := Read(context.Background(), fakeDockerClient(t, test.containers, nil), procRoot, discardLogger)
 			if err != nil {
 				t.Fatalf("Read: %v", err)
 			}
@@ -191,7 +192,7 @@ func TestReadSkipsContainersThatStoppedBeforeTheirFilesWereRead(t *testing.T) {
 		dockerContainer(3, "app-2", "bridge", 300),
 	}
 
-	inventory, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger)
+	inventory, err := Read(context.Background(), fakeDockerClient(t, containers, nil), procRoot, discardLogger)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -204,12 +205,48 @@ func TestReadSkipsContainersThatStoppedBeforeTheirFilesWereRead(t *testing.T) {
 	}
 }
 
+func TestReadSkipsContainersWhoseInitPIDChangedWhileItWasRead(t *testing.T) {
+	procRoot := t.TempDir()
+	writeNetDev(t, procRoot, 100, "lo", "tunl0", "eth0", "wg0", "docker0")
+	writeNetDev(t, procRoot, 200, "lo", "eth0")
+	exitedContainer := dockerContainer(1, "app-1", "bridge", 100)
+	reusedPIDContainer := dockerContainer(2, "app-2", "bridge", 100)
+	restartedContainer := dockerContainer(3, "app-3", "bridge", 200)
+	containers := []docker.Container{exitedContainer, reusedPIDContainer, restartedContainer}
+	reinspected := map[string]docker.Container{
+		exitedContainer.ID:    dockerContainer(1, "app-1", "bridge", 0),
+		restartedContainer.ID: dockerContainer(3, "app-3", "bridge", 300),
+	}
+
+	inventory, err := Read(context.Background(), fakeDockerClient(t, containers, reinspected), procRoot, discardLogger)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if names := containerNames(inventory); !slices.Equal(names, []string{"app-2"}) {
+		t.Errorf("containers = %v, want only app-2, which still has PID 100", names)
+	}
+}
+
+func TestReadFailsWhenTwoContainersKeepTheSameInitPID(t *testing.T) {
+	procRoot := t.TempDir()
+	writeNetDev(t, procRoot, 100, "lo", "eth0")
+	containers := []docker.Container{
+		dockerContainer(1, "app-1", "bridge", 100),
+		dockerContainer(2, "app-2", "bridge", 100),
+	}
+
+	_, err := Read(context.Background(), fakeDockerClient(t, containers, nil), procRoot, discardLogger)
+	if err == nil || !strings.Contains(err.Error(), "both report init PID 100") {
+		t.Errorf("Read error = %v, want one saying both containers report init PID 100", err)
+	}
+}
+
 func TestReadFailsOnInterfacesItCannotParse(t *testing.T) {
 	procRoot := t.TempDir()
 	writeFile(t, filepath.Join(procRoot, "100", "net", "dev"), "not a net/dev file\n")
 	containers := []docker.Container{dockerContainer(1, "app-1", "bridge", 100)}
 
-	if _, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger); err == nil {
+	if _, err := Read(context.Background(), fakeDockerClient(t, containers, nil), procRoot, discardLogger); err == nil {
 		t.Errorf("Read succeeded on a malformed net/dev, want an error")
 	}
 }
@@ -278,16 +315,18 @@ func fixtureDockerClient(t *testing.T) *docker.Client {
 		}
 		containers = append(containers, container)
 	}
-	return fakeDockerClient(t, containers)
+	return fakeDockerClient(t, containers, nil)
 }
 
-func fakeDockerClient(t *testing.T, containers []docker.Container) *docker.Client {
+func fakeDockerClient(t *testing.T, containers []docker.Container, reinspected map[string]docker.Container) *docker.Client {
 	t.Helper()
 	var containerIDs []string
 	for _, container := range containers {
 		containerIDs = append(containerIDs, container.ID)
 	}
 
+	var mutex sync.Mutex
+	inspections := map[string]int{}
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /v1.44/containers/json", func(writer http.ResponseWriter, _ *http.Request) {
 		containerList, err := docker.MarshalContainerList(containerIDs)
@@ -295,6 +334,16 @@ func fakeDockerClient(t *testing.T, containers []docker.Container) *docker.Clien
 	})
 	routes.HandleFunc("GET /v1.44/containers/{id}/json", func(writer http.ResponseWriter, request *http.Request) {
 		containerID := request.PathValue("id")
+		mutex.Lock()
+		inspections[containerID]++
+		inspectionCount := inspections[containerID]
+		mutex.Unlock()
+
+		if later, changed := reinspected[containerID]; changed && inspectionCount > 1 {
+			encodedContainer, err := docker.MarshalContainer(later)
+			writeResponse(t, writer, encodedContainer, err)
+			return
+		}
 		index := slices.IndexFunc(containers, func(container docker.Container) bool { return container.ID == containerID })
 		if index == -1 {
 			http.Error(writer, `{"message": "No such container"}`, http.StatusNotFound)

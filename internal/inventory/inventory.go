@@ -73,6 +73,14 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 		}
 		containers = append(containers, container)
 	}
+
+	containers, err = keepContainersWithUnchangedPIDs(ctx, dockerClient, containers, logger)
+	if err != nil {
+		return Inventory{}, err
+	}
+	if err := requireDistinctPIDs(containers); err != nil {
+		return Inventory{}, err
+	}
 	return Inventory{Containers: separateUnconfirmedSharers(containers, logger)}, nil
 }
 
@@ -129,6 +137,33 @@ func resolveNamespace(container docker.Container, runningContainers []docker.Con
 		joinedContainer = runningContainers[joinedIndex]
 	}
 	return ownNamespace
+}
+
+func keepContainersWithUnchangedPIDs(ctx context.Context, dockerClient *docker.Client, containers []Container, logger *slog.Logger) ([]Container, error) {
+	var unchangedContainers []Container
+	for _, container := range containers {
+		current, err := dockerClient.InspectContainer(ctx, container.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current.PID != container.PID {
+			logger.Warn("skipped a container whose init process changed while Wayout read it", "container", container.Name, "pid", container.PID, "current_pid", current.PID)
+			continue
+		}
+		unchangedContainers = append(unchangedContainers, container)
+	}
+	return unchangedContainers, nil
+}
+
+func requireDistinctPIDs(containers []Container) error {
+	containerNamesByPID := map[int]string{}
+	for _, container := range containers {
+		if otherContainerName, taken := containerNamesByPID[container.PID]; taken {
+			return fmt.Errorf("containers %s and %s both report init PID %d, so Wayout can't tell whose network namespace it is", otherContainerName, container.Name, container.PID)
+		}
+		containerNamesByPID[container.PID] = container.Name
+	}
+	return nil
 }
 
 func separateUnconfirmedSharers(containers []Container, logger *slog.Logger) []Container {
