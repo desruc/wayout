@@ -285,22 +285,30 @@ Wayout doesn't record anything yet. Once it records connections, it will
 read the connection table of the host (PID 1) and of each container's
 network namespace, and keep only these:
 
-- From an ordinary container's namespace, the connections the container
-  starts from its own addresses. Connections into it, such as a LAN client
+- For an ordinary container, the connections it starts from its own
+  addresses. They come from its namespace's table and from the host's, where
+  the host sees them under the container's address. Containers on Docker's
+  default bridge network have nothing in their own table, so the host's
+  table is the only place their connections appear. A connection in both
+  tables counts once. Connections into a container, such as a LAN client
   opening its web interface, aren't kept.
-- From a VPN container's namespace (one with a `tun*` or `wg*` interface),
-  the connections it starts from its own Docker address outside the tunnel,
-  including the tunnel's own connection to the VPN server, and connections
-  into it from other containers, such as a container using its proxy.
-- From the host, only the connections it starts to public addresses. Wayout
-  can't tell the host's connections to private addresses apart from
-  connections into the host, so it keeps neither. A container that uses the
-  host's network counts as the host.
+- For a VPN container (one with a `tun*` or `wg*` interface in its
+  namespace), the connections it starts from its own Docker address outside
+  the tunnel, including the tunnel's own connection to the VPN server, and
+  connections into it from other containers, such as a container using its
+  proxy.
+- For the host, the connections to public addresses that the host neither
+  NATs nor forwards to a container. A container that uses the host's network
+  counts as the host. Wayout doesn't know the host's own addresses yet, so
+  it can't tell the host's connections to private addresses apart from
+  connections into the host, and keeps neither. On a host with a public
+  address, such as a VPS, that also means connections from the internet into
+  a service running on the host itself are kept, as if the host had started
+  them, with the visitor's address.
 
 Nothing that goes through a tunnel is kept, in either direction: not the
 addresses a VPN container, or a container sharing its namespace, connects
 to through the tunnel, and not the peers that connect in through it, such as
 through a forwarded port. A connection the namespace rewrites onto the
-tunnel's address is dropped too. A container's connection that passes
-through the host appears in the host's table as well, and is counted only
-once, in the container's own namespace.
+tunnel's address is dropped too. For a tunnel inside a container's namespace,
+the host's table only sees the tunnel's own connection to the VPN server.
