@@ -281,4 +281,26 @@ doesn't work over a network filesystem.
 
 ## What is not recorded
 
-Wayout doesn't record anything yet.
+Wayout doesn't record anything yet. Once it records connections, it will
+read the connection table of the host (PID 1) and of each container's
+network namespace, and keep only these:
+
+- From an ordinary container's namespace, the connections the container
+  starts from its own addresses. Connections into it, such as a LAN client
+  opening its web interface, aren't kept.
+- From a VPN container's namespace (one with a `tun*` or `wg*` interface),
+  the connections it starts from its own Docker address outside the tunnel,
+  including the tunnel's own connection to the VPN server, and connections
+  into it from other containers, such as a container using its proxy.
+- From the host, only the connections it starts to public addresses. Wayout
+  can't tell the host's connections to private addresses apart from
+  connections into the host, so it keeps neither. A container that uses the
+  host's network counts as the host.
+
+Nothing that goes through a tunnel is kept, in either direction: not the
+addresses a VPN container, or a container sharing its namespace, connects
+to through the tunnel, and not the peers that connect in through it, such as
+through a forwarded port. A connection the namespace rewrites onto the
+tunnel's address is dropped too. A container's connection that passes
+through the host appears in the host's table as well, and is counted only
+once, in the container's own namespace.
