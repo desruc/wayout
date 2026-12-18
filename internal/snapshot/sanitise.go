@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/desruc/wayout/internal/docker"
+	"github.com/desruc/wayout/internal/ipclass"
 	"github.com/desruc/wayout/internal/netdev"
 	"github.com/desruc/wayout/internal/procfs"
 )
@@ -105,7 +106,7 @@ type sanitiser struct {
 
 func (snapshotSanitiser *sanitiser) network(network docker.Network) (docker.Network, error) {
 	for _, subnet := range network.Subnets {
-		if !slices.ContainsFunc(nonPublicPrefixes, func(nonPublicPrefix netip.Prefix) bool {
+		if !slices.ContainsFunc(ipclass.NonPublicPrefixes(), func(nonPublicPrefix netip.Prefix) bool {
 			return nonPublicPrefix.Bits() <= subnet.Bits() && nonPublicPrefix.Contains(subnet.Addr())
 		}) {
 			return docker.Network{}, fmt.Errorf("network %s uses the public subnet %s, which Wayout can't sanitise", network.Name, subnet)
@@ -351,24 +352,6 @@ func (mapper *portMapper) mapPort(port uint16) uint16 {
 	return mappedPort
 }
 
-var nonPublicPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("::/128"),
-	netip.MustParsePrefix("::1/128"),
-	netip.MustParsePrefix("fc00::/7"),
-	netip.MustParsePrefix("fe80::/10"),
-	netip.MustParsePrefix("ff00::/8"),
-}
-
 var (
 	standInIPv4Prefixes = []netip.Prefix{
 		netip.MustParsePrefix("192.0.2.0/24"),
@@ -379,12 +362,6 @@ var (
 	standInIPv6Prefix = netip.MustParsePrefix("2001:db8::/32")
 )
 
-func isPublic(address netip.Addr) bool {
-	return address.IsValid() && !slices.ContainsFunc(nonPublicPrefixes, func(nonPublicPrefix netip.Prefix) bool {
-		return nonPublicPrefix.Contains(address.Unmap())
-	})
-}
-
 type addressMapper struct {
 	mapped          map[netip.Addr]netip.Addr
 	mappedIPv4Count int
@@ -392,7 +369,7 @@ type addressMapper struct {
 }
 
 func (mapper *addressMapper) mapAddress(address netip.Addr) (netip.Addr, error) {
-	if !isPublic(address) {
+	if !ipclass.IsPublic(address) {
 		return address, nil
 	}
 	if address.Is4In6() {

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/desruc/wayout/internal/docker"
+	"github.com/desruc/wayout/internal/ipclass"
 	"github.com/desruc/wayout/internal/procfs"
 )
 
@@ -86,7 +87,7 @@ func TestFixtureGuardCatchesPublicAddressesAndOriginalNames(t *testing.T) {
 func fixtureProblems(fixturePath string, contents []byte) []string {
 	var problems []string
 	for _, address := range addressesIn(contents) {
-		if isPublic(address) && !isStandIn(address) {
+		if ipclass.IsPublic(address) && !isStandIn(address) {
 			problems = append(problems, fmt.Sprintf("holds the public address %s: fixtures may hold only non-public and stand-in addresses, so write the data with `wayout snapshot` or `wayout sanitise`", address))
 		}
 	}
