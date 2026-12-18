@@ -142,12 +142,12 @@ func resolveNamespace(container docker.Container, runningContainers []docker.Con
 func keepContainersWithUnchangedPIDs(ctx context.Context, dockerClient *docker.Client, containers []Container, logger *slog.Logger) ([]Container, error) {
 	var unchangedContainers []Container
 	for _, container := range containers {
-		current, err := dockerClient.InspectContainer(ctx, container.ID)
+		reinspectedContainer, err := dockerClient.InspectContainer(ctx, container.ID)
 		if err != nil {
 			return nil, err
 		}
-		if current.PID != container.PID {
-			logger.Warn("skipped a container whose init process changed while Wayout read it", "container", container.Name, "pid", container.PID, "current_pid", current.PID)
+		if reinspectedContainer.PID != container.PID {
+			logger.Warn("skipped a container whose init process changed while Wayout read it", "container", container.Name, "pid", container.PID, "current_pid", reinspectedContainer.PID)
 			continue
 		}
 		unchangedContainers = append(unchangedContainers, container)
