@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,7 +16,8 @@ import (
 const databaseFileName = "wayout.db"
 
 type Store struct {
-	database *sql.DB
+	database     *sql.DB
+	databasePath string
 }
 
 func Open(ctx context.Context, dataDir string) (*Store, error) {
@@ -33,19 +35,39 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", databasePath, err)
 	}
+	// SQLite's busy handler polls, so a writer waiting on another connection
+	// can lose the lock to a loop of short transactions until its busy timeout
+	// expires. With one connection, database/sql queues callers instead.
+	database.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, database, migrations); err != nil {
 		return nil, errors.Join(fmt.Errorf("migrate database %s: %w", databasePath, err), database.Close())
 	}
-	return &Store{database: database}, nil
+	return &Store{database: database, databasePath: databasePath}, nil
 }
 
 func (store *Store) Close() error {
 	return store.database.Close()
 }
 
+func (store *Store) Size() (int64, error) {
+	databaseInfo, err := os.Stat(store.databasePath)
+	if err != nil {
+		return 0, fmt.Errorf("measure database: %w", err)
+	}
+	writeAheadLogInfo, err := os.Stat(store.databasePath + "-wal")
+	if errors.Is(err, fs.ErrNotExist) {
+		return databaseInfo.Size(), nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("measure write-ahead log: %w", err)
+	}
+	return databaseInfo.Size() + writeAheadLogInfo.Size(), nil
+}
+
 func connectionParameters() url.Values {
 	return url.Values{
+		"_auto_vacuum":  {"INCREMENTAL"},
 		"_journal_mode": {"WAL"},
 		"_foreign_keys": {"1"},
 		"_busy_timeout": {"5000"},

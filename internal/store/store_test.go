@@ -1,7 +1,8 @@
 package store
 
 import (
-	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +22,14 @@ func TestOpenMigratesEmptyDatabase(t *testing.T) {
 	wantTables := []string{"connections_minute", "containers", "exit_ip_checks", "route_snapshots", "traffic_minute"}
 	if tables := tableNames(t, store); !slices.Equal(tables, wantTables) {
 		t.Errorf("tables = %v, want %v", tables, wantTables)
+	}
+
+	var autoVacuumMode int
+	if err := store.database.QueryRow("PRAGMA auto_vacuum").Scan(&autoVacuumMode); err != nil {
+		t.Fatal(err)
+	}
+	if autoVacuumMode != 2 {
+		t.Errorf("auto_vacuum = %d, want 2 (incremental)", autoVacuumMode)
 	}
 
 	databaseInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db"))
@@ -102,17 +111,11 @@ func TestEveryConnectionIsConfigured(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	ctx := t.Context()
 
-	var connections []*sql.Conn
-	for range 2 {
+	for connectionIndex := range 2 {
 		connection, err := store.database.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = connection.Close() })
-		connections = append(connections, connection)
-	}
-
-	for connectionIndex, connection := range connections {
 		for pragma, wantValue := range map[string]string{
 			"temp_store":   "2",
 			"foreign_keys": "1",
@@ -126,6 +129,45 @@ func TestEveryConnectionIsConfigured(t *testing.T) {
 				t.Errorf("connection %d: PRAGMA %s = %s, want %s", connectionIndex, pragma, value, wantValue)
 			}
 		}
+		if err := connection.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(err, driver.ErrBadConn) {
+			t.Fatalf("discard connection %d: %v", connectionIndex, err)
+		}
+	}
+}
+
+func TestStoreUsesOneConnection(t *testing.T) {
+	store := openStore(t, t.TempDir())
+
+	if maxOpenConnections := store.database.Stats().MaxOpenConnections; maxOpenConnections != 1 {
+		t.Errorf("MaxOpenConnections = %d, want 1", maxOpenConnections)
+	}
+}
+
+func TestSizeCountsDatabaseAndWriteAheadLog(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openStore(t, dataDir)
+	if _, err := store.database.Exec("INSERT INTO containers (name) VALUES ('sonarr')"); err != nil {
+		t.Fatal(err)
+	}
+
+	size, err := store.Size()
+	if err != nil {
+		t.Fatalf("Size: %v", err)
+	}
+
+	databaseInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeAheadLogInfo, err := os.Stat(filepath.Join(dataDir, "wayout.db-wal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writeAheadLogInfo.Size() == 0 {
+		t.Fatal("wayout.db-wal is empty, want the insert in it")
+	}
+	if wantSize := databaseInfo.Size() + writeAheadLogInfo.Size(); size != wantSize {
+		t.Errorf("Size = %d, want %d (wayout.db %d + wayout.db-wal %d)", size, wantSize, databaseInfo.Size(), writeAheadLogInfo.Size())
 	}
 }
 
