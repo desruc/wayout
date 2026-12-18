@@ -151,6 +151,10 @@ func TestAttributeEntry(t *testing.T) {
 			want:  &Connection{Namespace: inventory.Namespace{Kind: inventory.HostNamespace}, Direction: Outgoing, DestinationClass: Public},
 		},
 		{
+			name:  "connection a tracking namespace NATed onto its own address, as the host sees it",
+			entry: tcpEntry("172.18.0.3:40000", "198.51.100.20:443", "192.168.1.53:40000"),
+		},
+		{
 			name:  "container's connection the host NATs",
 			entry: tcpEntry("172.18.0.4:40000", "198.51.100.30:443", "192.168.1.53:40000"),
 			want:  &Connection{Namespace: appContainer.Namespace, Direction: Outgoing, DestinationClass: Public},
@@ -186,7 +190,7 @@ func TestAttributeEntry(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var connections []Connection
 			if test.owner == nil {
-				connections = hostTableConnections([]conntrack.Entry{test.entry}, testContainerAddresses)
+				connections = hostTableConnections([]conntrack.Entry{test.entry}, testContainerAddresses, map[inventory.Namespace]bool{appContainer.Namespace: true})
 			} else {
 				connections = containerConnections(*test.owner, []conntrack.Entry{test.entry}, testContainerAddresses)
 			}
@@ -215,6 +219,30 @@ func TestNothingInsideTheTunnelIsRecorded(t *testing.T) {
 	}
 	if err := quick.Check(nothingFromTheTunnel, &quick.Config{MaxCount: 5000}); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestReadTakesAContainersConnectionsFromTheHostOnlyWhenItsOwnTableIsEmpty(t *testing.T) {
+	procRoot := t.TempDir()
+	writeConntrack(t, procRoot, 1,
+		"ipv4     2 tcp      6 299 ESTABLISHED src=172.18.0.3 dst=198.51.100.20 sport=40000 dport=443 src=198.51.100.20 dst=192.168.1.53 sport=443 dport=40000 [ASSURED] mark=0 zone=0 use=2\n"+
+			"ipv4     2 tcp      6 299 ESTABLISHED src=172.18.0.4 dst=198.51.100.30 sport=40001 dport=443 src=198.51.100.30 dst=192.168.1.53 sport=443 dport=40001 [ASSURED] mark=0 zone=0 use=2\n")
+	writeConntrack(t, procRoot, vpnContainer.PID, "ipv4     2 tcp      6 299 ESTABLISHED src=10.8.0.5 dst=198.51.100.20 sport=40000 dport=443 src=198.51.100.20 dst=172.18.0.3 sport=443 dport=40000 [ASSURED] mark=0 zone=0 use=2\n")
+	writeConntrack(t, procRoot, appContainer.PID, "")
+
+	connections, err := Read(procRoot, inventory.Inventory{Containers: []inventory.Container{vpnContainer, appContainer}}, discardLogger)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	want := []Connection{{
+		Namespace:        appContainer.Namespace,
+		Direction:        Outgoing,
+		Protocol:         conntrack.ProtocolTCP,
+		Original:         conntrack.Tuple{Source: netip.MustParseAddrPort("172.18.0.4:40001"), Destination: netip.MustParseAddrPort("198.51.100.30:443")},
+		DestinationClass: Public,
+	}}
+	if !reflect.DeepEqual(connections, want) {
+		t.Errorf("Read =\n%+v\nwant only app-1's connection from the host's table, and nothing from the tunnel client that vpn-1 forwards and NATs\n%+v", connections, want)
 	}
 }
 

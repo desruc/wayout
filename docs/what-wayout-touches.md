@@ -286,12 +286,12 @@ read the connection table of the host (PID 1) and of each container's
 network namespace, and keep only these:
 
 - For an ordinary container, the connections it starts from its own
-  addresses. They come from its namespace's table and from the host's, where
-  the host sees them under the container's address. Containers on Docker's
-  default bridge network have nothing in their own table, so the host's
-  table is the only place their connections appear. A connection in both
-  tables counts once. Connections into a container, such as a LAN client
-  opening its web interface, aren't kept.
+  addresses, from its namespace's table. A namespace that isn't tracking
+  connections has an empty table, which is the case for containers on
+  Docker's default bridge network. For those, the connections come from the
+  host's table instead, where the host sees them under the container's
+  address. Connections into a container, such as a LAN client opening its
+  web interface, aren't kept.
 - For a VPN container (one with a `tun*` or `wg*` interface in its
   namespace), the connections it starts from its own Docker address outside
   the tunnel, including the tunnel's own connection to the VPN server, and
@@ -310,5 +310,8 @@ Nothing that goes through a tunnel is kept, in either direction: not the
 addresses a VPN container, or a container sharing its namespace, connects
 to through the tunnel, and not the peers that connect in through it, such as
 through a forwarded port. A connection the namespace rewrites onto the
-tunnel's address is dropped too. For a tunnel inside a container's namespace,
-the host's table only sees the tunnel's own connection to the VPN server.
+tunnel's address is dropped too. The host's table is used for a container
+only when the container's own table is empty: a container that takes traffic
+out of a tunnel and passes it on, such as a WireGuard server's, tracks that
+traffic in its own namespace, and the host would see it under the
+container's address.
