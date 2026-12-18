@@ -124,11 +124,11 @@ func insertContainers(t *testing.T, store *Store, names ...string) map[string]in
 	return containerIDs
 }
 
-func insertMinuteRows(t *testing.T, store *Store, containerID int64, second int64, routeKind string, namespaceContainerID any) {
+func insertMinuteRows(t *testing.T, store *Store, containerID int64, minuteSecond int64, routeKind string, namespaceContainerID any) {
 	t.Helper()
-	execute(t, store, "INSERT INTO traffic_minute (container_id, minute, received_bytes, transmitted_bytes) VALUES (?, ?, 100, 10)", containerID, second)
-	execute(t, store, "INSERT INTO connections_minute VALUES (?, ?, 'tcp', '198.51.100.7', 443, 1, 1000)", containerID, second)
-	execute(t, store, "INSERT INTO route_snapshots (container_id, observed_at, kind, namespace_container_id) VALUES (?, ?, ?, ?)", containerID, second, routeKind, namespaceContainerID)
+	execute(t, store, "INSERT INTO traffic_minute (container_id, minute, received_bytes, transmitted_bytes) VALUES (?, ?, 100, 10)", containerID, minuteSecond)
+	execute(t, store, "INSERT INTO connections_minute VALUES (?, ?, 'tcp', '198.51.100.7', 443, 1, 1000)", containerID, minuteSecond)
+	execute(t, store, "INSERT INTO route_snapshots (container_id, observed_at, kind, namespace_container_id) VALUES (?, ?, ?, ?)", containerID, minuteSecond, routeKind, namespaceContainerID)
 }
 
 func execute(t *testing.T, store *Store, statement string, arguments ...any) {

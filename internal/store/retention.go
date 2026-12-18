@@ -51,9 +51,9 @@ func (store *Store) DeleteBefore(ctx context.Context, cutoff time.Time) error {
 		if !oldestSecond.Valid || oldestSecond.Int64 >= cutoffSecond {
 			break
 		}
-		windowEnd := min(oldestSecond.Int64+deletionWindowSeconds, cutoffSecond)
-		if err := store.deleteRowsBefore(ctx, windowEnd); err != nil {
-			return fmt.Errorf("delete rows before %s: %w", time.Unix(windowEnd, 0).UTC().Format(time.RFC3339), err)
+		windowEndSecond := min(oldestSecond.Int64+deletionWindowSeconds, cutoffSecond)
+		if err := store.deleteRowsBefore(ctx, windowEndSecond); err != nil {
+			return fmt.Errorf("delete rows before %s: %w", time.Unix(windowEndSecond, 0).UTC().Format(time.RFC3339), err)
 		}
 	}
 
@@ -73,7 +73,7 @@ func (store *Store) DeleteBefore(ctx context.Context, cutoff time.Time) error {
 	return nil
 }
 
-func (store *Store) deleteRowsBefore(ctx context.Context, second int64) (err error) {
+func (store *Store) deleteRowsBefore(ctx context.Context, windowEndSecond int64) (err error) {
 	transaction, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -85,11 +85,11 @@ func (store *Store) deleteRowsBefore(ctx context.Context, second int64) (err err
 	}()
 
 	for _, statement := range perContainerDeletions {
-		if _, err := transaction.ExecContext(ctx, statement, second); err != nil {
+		if _, err := transaction.ExecContext(ctx, statement, windowEndSecond); err != nil {
 			return err
 		}
 	}
-	if _, err := transaction.ExecContext(ctx, exitIPCheckDeletion, second); err != nil {
+	if _, err := transaction.ExecContext(ctx, exitIPCheckDeletion, windowEndSecond); err != nil {
 		return err
 	}
 	return transaction.Commit()
