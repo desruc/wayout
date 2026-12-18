@@ -1,0 +1,277 @@
+package inventory
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/docker"
+)
+
+const fixtureFolder = "../../testdata/snapshots/server-1"
+
+func TestReadFixture(t *testing.T) {
+	inventory, err := Read(context.Background(), fixtureDockerClient(t), filepath.Join(fixtureFolder, "proc"), discardLogger)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+
+	var containerNames, vpnNames, hostNames []string
+	for _, container := range inventory.Containers {
+		containerNames = append(containerNames, container.Name)
+		if container.IsVPN() {
+			vpnNames = append(vpnNames, container.Name)
+		}
+		switch container.Namespace {
+		case Namespace{Kind: HostNamespace}:
+			hostNames = append(hostNames, container.Name)
+			if container.Interfaces != nil {
+				t.Errorf("host-network container %s has interfaces %v, want none read", container.Name, container.Interfaces)
+			}
+		case Namespace{Kind: OwnNamespace, Owner: container.Name}:
+		default:
+			t.Errorf("container %s is in namespace %+v, want its own or the host's", container.Name, container.Namespace)
+		}
+	}
+
+	if len(containerNames) != 19 || slices.Contains(containerNames, "app-3") {
+		t.Errorf("containers = %v, want the 19 running ones, without app-3, which was only created", containerNames)
+	}
+	if !slices.Equal(vpnNames, []string{"vpn-1"}) {
+		t.Errorf("VPN containers = %v, want [vpn-1]", vpnNames)
+	}
+	slices.Sort(hostNames)
+	if !slices.Equal(hostNames, []string{"app-1", "app-4", "app-5"}) {
+		t.Errorf("host-network containers = %v, want [app-1 app-4 app-5]", hostNames)
+	}
+
+	vpnIndex := slices.IndexFunc(inventory.Containers, func(container Container) bool { return container.Name == "vpn-1" })
+	wantVPN := Container{
+		ID:          fmt.Sprintf("%064x", 0x10),
+		Name:        "vpn-1",
+		NetworkMode: "network-3",
+		Addresses:   map[string]netip.Addr{"network-3": netip.MustParseAddr("172.18.0.3")},
+		PID:         14362,
+		Namespace:   Namespace{Kind: OwnNamespace, Owner: "vpn-1"},
+		Interfaces:  []string{"lo", "tunl0", "tun0", "eth0"},
+	}
+	if vpnIndex == -1 || !reflect.DeepEqual(inventory.Containers[vpnIndex], wantVPN) {
+		t.Errorf("Read found vpn-1 as\n%+v\nwant\n%+v", inventory.Containers, wantVPN)
+	}
+}
+
+func TestReadNamespaceAndVPN(t *testing.T) {
+	tests := []struct {
+		name          string
+		containers    []docker.Container
+		netDev        map[int][]string
+		wantNamespace Namespace
+		wantVPN       bool
+	}{
+		{
+			name:          "VPN container with its tunnel up",
+			containers:    []docker.Container{runningContainer(1, "vpn-1", "network-1", 100)},
+			netDev:        map[int][]string{100: {"lo", "tunl0", "tun0", "eth0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "vpn-1"},
+			wantVPN:       true,
+		},
+		{
+			name:          "VPN container with its tunnel down",
+			containers:    []docker.Container{runningContainer(1, "vpn-1", "network-1", 100)},
+			netDev:        map[int][]string{100: {"lo", "tunl0", "eth0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "vpn-1"},
+		},
+		{
+			name:          "container with a WireGuard interface",
+			containers:    []docker.Container{runningContainer(1, "app-1", "bridge", 100)},
+			netDev:        map[int][]string{100: {"lo", "wg0", "eth0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "app-1"},
+			wantVPN:       true,
+		},
+		{
+			name:          "host-network container on a host with a tunnel",
+			containers:    []docker.Container{runningContainer(1, "app-1", "host", 100)},
+			netDev:        map[int][]string{100: {"lo", "eth0", "wg0", "docker0"}},
+			wantNamespace: Namespace{Kind: HostNamespace},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			procRoot := t.TempDir()
+			for pid, interfaceNames := range test.netDev {
+				writeNetDev(t, procRoot, pid, interfaceNames...)
+			}
+
+			inventory, err := Read(context.Background(), fakeDockerClient(t, test.containers), procRoot, discardLogger)
+			if err != nil {
+				t.Fatalf("Read: %v", err)
+			}
+			container := findContainer(t, inventory, test.containers[len(test.containers)-1].Name)
+			if container.Namespace != test.wantNamespace {
+				t.Errorf("namespace = %+v, want %+v", container.Namespace, test.wantNamespace)
+			}
+			if container.IsVPN() != test.wantVPN {
+				t.Errorf("IsVPN() = %v with interfaces %v, want %v", container.IsVPN(), container.Interfaces, test.wantVPN)
+			}
+			if container.Namespace.Kind == HostNamespace && container.Interfaces != nil {
+				t.Errorf("host-network container has interfaces %v, want none read", container.Interfaces)
+			}
+		})
+	}
+}
+
+func TestReadSkipsContainersThatStoppedBeforeTheirFilesWereRead(t *testing.T) {
+	procRoot := t.TempDir()
+	writeNetDev(t, procRoot, 200, "lo", "eth0")
+	containers := []docker.Container{
+		runningContainer(1, "app-1", "bridge", 100),
+		runningContainer(2, "app-2", "bridge", 200),
+	}
+
+	inventory, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if names := containerNames(inventory); !slices.Equal(names, []string{"app-2"}) {
+		t.Errorf("containers = %v, want [app-2]", names)
+	}
+}
+
+func TestReadFailsOnInterfacesItCannotParse(t *testing.T) {
+	procRoot := t.TempDir()
+	writeFile(t, filepath.Join(procRoot, "100", "net", "dev"), "not a net/dev file\n")
+	containers := []docker.Container{runningContainer(1, "app-1", "bridge", 100)}
+
+	if _, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger); err == nil {
+		t.Errorf("Read succeeded on a malformed net/dev, want an error")
+	}
+}
+
+var discardLogger = slog.New(slog.DiscardHandler)
+
+func runningContainer(idNumber int, name, networkMode string, pid int) docker.Container {
+	container := docker.Container{
+		ID:          fmt.Sprintf("%064x", idNumber),
+		Name:        name,
+		Status:      "running",
+		PID:         pid,
+		NetworkMode: networkMode,
+		Networks:    map[string]docker.NetworkEndpoint{},
+	}
+	if networkMode != "host" && !strings.HasPrefix(networkMode, "container:") {
+		container.Networks[networkMode] = docker.NetworkEndpoint{IPv4Address: netip.AddrFrom4([4]byte{172, 18, 0, byte(idNumber + 1)})}
+	}
+	return container
+}
+
+func findContainer(t *testing.T, inventory Inventory, containerName string) Container {
+	t.Helper()
+	index := slices.IndexFunc(inventory.Containers, func(container Container) bool { return container.Name == containerName })
+	if index == -1 {
+		t.Fatalf("containers = %v, want one named %s", containerNames(inventory), containerName)
+	}
+	return inventory.Containers[index]
+}
+
+func containerNames(inventory Inventory) []string {
+	var names []string
+	for _, container := range inventory.Containers {
+		names = append(names, container.Name)
+	}
+	return names
+}
+
+func fixtureDockerClient(t *testing.T) *docker.Client {
+	t.Helper()
+	containerList, err := os.ReadFile(filepath.Join(fixtureFolder, "docker", "containers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	containerIDs, err := docker.UnmarshalContainerList(containerList)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var containers []docker.Container
+	for _, containerID := range containerIDs {
+		encodedContainer, err := os.ReadFile(filepath.Join(fixtureFolder, "docker", "containers", containerID+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		container, err := docker.UnmarshalContainer(encodedContainer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		containers = append(containers, container)
+	}
+	return fakeDockerClient(t, containers)
+}
+
+func fakeDockerClient(t *testing.T, containers []docker.Container) *docker.Client {
+	t.Helper()
+	var containerIDs []string
+	for _, container := range containers {
+		containerIDs = append(containerIDs, container.ID)
+	}
+
+	routes := http.NewServeMux()
+	routes.HandleFunc("GET /v1.44/containers/json", func(writer http.ResponseWriter, _ *http.Request) {
+		containerList, err := docker.MarshalContainerList(containerIDs)
+		writeResponse(t, writer, containerList, err)
+	})
+	routes.HandleFunc("GET /v1.44/containers/{id}/json", func(writer http.ResponseWriter, request *http.Request) {
+		containerID := request.PathValue("id")
+		index := slices.IndexFunc(containers, func(container docker.Container) bool { return container.ID == containerID })
+		if index == -1 {
+			http.Error(writer, `{"message": "No such container"}`, http.StatusNotFound)
+			return
+		}
+		encodedContainer, err := docker.MarshalContainer(containers[index])
+		writeResponse(t, writer, encodedContainer, err)
+	})
+
+	server := httptest.NewServer(routes)
+	t.Cleanup(server.Close)
+	return docker.NewClient(config.DockerEndpoint{Network: "tcp", Address: server.Listener.Addr().String()})
+}
+
+func writeResponse(t *testing.T, writer http.ResponseWriter, body []byte, err error) {
+	if err != nil {
+		t.Errorf("encode fake Docker response: %v", err)
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = writer.Write(body)
+}
+
+func writeNetDev(t *testing.T, procRoot string, pid int, interfaceNames ...string) {
+	t.Helper()
+	contents := "Inter-|   Receive                                                |  Transmit\n" +
+		" face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n"
+	for _, interfaceName := range interfaceNames {
+		contents += fmt.Sprintf("%6s: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", interfaceName)
+	}
+	writeFile(t, filepath.Join(procRoot, strconv.Itoa(pid), "net", "dev"), contents)
+}
+
+func writeFile(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
