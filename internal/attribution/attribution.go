@@ -46,7 +46,7 @@ func Read(procRoot string, containerInventory inventory.Inventory, logger *slog.
 	if err != nil {
 		return nil, fmt.Errorf("read the host's connection table at PID %d: %w", hostPID, err)
 	}
-	connections := hostConnections(hostTable.Entries, containerAddresses)
+	connections := hostTableConnections(hostTable.Entries, containerAddresses)
 
 	for _, container := range containerInventory.Containers {
 		if container.Namespace.Kind != inventory.OwnNamespace {
@@ -62,7 +62,7 @@ func Read(procRoot string, containerInventory inventory.Inventory, logger *slog.
 		}
 		connections = append(connections, containerConnections(container, table.Entries, containerAddresses)...)
 	}
-	return connections, nil
+	return withoutDuplicates(connections), nil
 }
 
 const hostPID = 1
@@ -77,12 +77,17 @@ func namespacesByAddress(containerInventory inventory.Inventory) map[netip.Addr]
 	return containerAddresses
 }
 
-func hostConnections(entries []conntrack.Entry, containerAddresses map[netip.Addr]inventory.Namespace) []Connection {
+func hostTableConnections(entries []conntrack.Entry, containerAddresses map[netip.Addr]inventory.Namespace) []Connection {
 	var connections []Connection
 	for _, entry := range entries {
 		source := entry.Original.Source.Addr()
-		_, fromContainer := containerAddresses[source]
-		if fromContainer || !ipclass.IsPublic(entry.Original.Destination.Addr()) || entry.Reply.Destination.Addr() != source {
+		if containerNamespace, fromContainer := containerAddresses[source]; fromContainer {
+			if _, toContainer := containerAddresses[entry.Original.Destination.Addr()]; !toContainer {
+				connections = append(connections, newConnection(containerNamespace, Outgoing, inventory.Namespace{}, entry, containerAddresses))
+			}
+			continue
+		}
+		if !ipclass.IsPublic(entry.Original.Destination.Addr()) || entry.Reply.Destination.Addr() != source {
 			continue
 		}
 		connections = append(connections, newConnection(inventory.Namespace{Kind: inventory.HostNamespace}, Outgoing, inventory.Namespace{}, entry, containerAddresses))
@@ -131,4 +136,16 @@ func newConnection(namespace inventory.Namespace, direction Direction, client in
 		Original:         entry.Original,
 		DestinationClass: destinationClass,
 	}
+}
+
+func withoutDuplicates(connections []Connection) []Connection {
+	seen := map[Connection]bool{}
+	var uniqueConnections []Connection
+	for _, connection := range connections {
+		if !seen[connection] {
+			seen[connection] = true
+			uniqueConnections = append(uniqueConnections, connection)
+		}
+	}
+	return uniqueConnections
 }

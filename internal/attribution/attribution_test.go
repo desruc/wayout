@@ -36,8 +36,11 @@ func TestReadFixture(t *testing.T) {
 	vpnNamespace := inventory.Namespace{Kind: inventory.OwnNamespace, Owner: "vpn-1"}
 	vpnAddress := netip.MustParseAddr("172.18.0.3")
 	clientCounts := map[string]int{}
-	var vpnOutgoing, hostConnectionCount int
+	var vpnOutgoing, hostConnectionCount, defaultBridgeConnectionCount int
 	for _, connection := range connections {
+		if connection.Namespace == (inventory.Namespace{Kind: inventory.OwnNamespace, Owner: "app-7"}) && connection.Original.Destination == netip.MustParseAddrPort("192.0.2.6:443") && connection.DestinationClass == Public {
+			defaultBridgeConnectionCount++
+		}
 		switch connection.Namespace {
 		case vpnNamespace:
 			switch {
@@ -61,6 +64,9 @@ func TestReadFixture(t *testing.T) {
 	}
 	if vpnOutgoing != 1 {
 		t.Errorf("found %d tunnel connections from the VPN namespace, want 1", vpnOutgoing)
+	}
+	if defaultBridgeConnectionCount != 1 {
+		t.Errorf("found app-7's connection to 192.0.2.6:443 %d times, want once: app-7 is on the default bridge network, so the connection is only in the host's table", defaultBridgeConnectionCount)
 	}
 	if hostConnectionCount != 9 {
 		t.Errorf("found %d host connections, want the 9 the host made to public addresses", hostConnectionCount)
@@ -147,6 +153,11 @@ func TestAttributeEntry(t *testing.T) {
 		{
 			name:  "container's connection the host NATs",
 			entry: tcpEntry("172.18.0.4:40000", "198.51.100.30:443", "192.168.1.53:40000"),
+			want:  &Connection{Namespace: appContainer.Namespace, Direction: Outgoing, DestinationClass: Public},
+		},
+		{
+			name:  "proxy connection between two containers that the host picked up from the proxy's side",
+			entry: tcpEntry("172.18.0.3:1050", "172.18.0.4:1051", "172.18.0.3:1050"),
 		},
 		{
 			name:  "connection the host NATs for a container missing from the inventory",
@@ -155,6 +166,7 @@ func TestAttributeEntry(t *testing.T) {
 		{
 			name:  "container's connection on a network without NAT",
 			entry: tcpEntry("172.18.0.4:40000", "198.51.100.30:443", "172.18.0.4:40000"),
+			want:  &Connection{Namespace: appContainer.Namespace, Direction: Outgoing, DestinationClass: Public},
 		},
 		{
 			name:  "host's connection to the LAN",
@@ -170,7 +182,7 @@ func TestAttributeEntry(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var connections []Connection
 			if test.owner == nil {
-				connections = hostConnections([]conntrack.Entry{test.entry}, testContainerAddresses)
+				connections = hostTableConnections([]conntrack.Entry{test.entry}, testContainerAddresses)
 			} else {
 				connections = containerConnections(*test.owner, []conntrack.Entry{test.entry}, testContainerAddresses)
 			}
