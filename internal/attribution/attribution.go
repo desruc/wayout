@@ -87,7 +87,7 @@ func hostTableConnections(entries []conntrack.Entry, containerAddresses map[neti
 			}
 			continue
 		}
-		if !ipclass.IsPublic(entry.Original.Destination.Addr()) || entry.Reply.Destination.Addr() != source {
+		if !ipclass.IsPublic(entry.Original.Destination.Addr()) || entry.Reply.Destination.Addr() != source || entry.Reply.Source.Addr() != entry.Original.Destination.Addr() {
 			continue
 		}
 		connections = append(connections, newConnection(inventory.Namespace{Kind: inventory.HostNamespace}, Outgoing, inventory.Namespace{}, entry, containerAddresses))

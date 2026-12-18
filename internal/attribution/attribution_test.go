@@ -173,6 +173,10 @@ func TestAttributeEntry(t *testing.T) {
 			entry: tcpEntry("192.168.1.53:40000", "192.168.1.20:445", "192.168.1.53:40000"),
 		},
 		{
+			name:  "connection from the internet to a published port on a host with a public address",
+			entry: withReplySource(tcpEntry("198.51.100.50:50000", "203.0.113.5:443", "198.51.100.50:50000"), "172.18.0.4:443"),
+		},
+		{
 			name:  "connection from the internet to the host",
 			entry: tcpEntry("198.51.100.50:50000", "192.168.1.53:443", "198.51.100.50:50000"),
 		},
@@ -264,6 +268,11 @@ func tcpEntry(originalSource, originalDestination, replyDestination string) conn
 		Original: conntrack.Tuple{Source: netip.MustParseAddrPort(originalSource), Destination: netip.MustParseAddrPort(originalDestination)},
 		Reply:    conntrack.Tuple{Source: netip.MustParseAddrPort(originalDestination), Destination: netip.MustParseAddrPort(replyDestination)},
 	}
+}
+
+func withReplySource(entry conntrack.Entry, replySource string) conntrack.Entry {
+	entry.Reply.Source = netip.MustParseAddrPort(replySource)
+	return entry
 }
 
 type vpnNamespaceEntry conntrack.Entry
