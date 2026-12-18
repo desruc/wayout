@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/netdev"
@@ -36,8 +37,9 @@ type Namespace struct {
 type NamespaceKind string
 
 const (
-	OwnNamespace  NamespaceKind = "own"
-	HostNamespace NamespaceKind = "host"
+	OwnNamespace    NamespaceKind = "own"
+	SharedNamespace NamespaceKind = "shared"
+	HostNamespace   NamespaceKind = "host"
 )
 
 func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, logger *slog.Logger) (Inventory, error) {
@@ -54,7 +56,10 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 			NetworkMode: runningContainer.NetworkMode,
 			Addresses:   addresses(runningContainer.Networks),
 			PID:         runningContainer.PID,
-			Namespace:   resolveNamespace(runningContainer),
+			Namespace:   resolveNamespace(runningContainer, runningContainers),
+		}
+		if strings.HasPrefix(container.NetworkMode, containerNetworkModePrefix) && container.Namespace.Kind == OwnNamespace {
+			logger.Warn("counted a container as its own namespace, because the container its network mode names isn't running", "container", container.Name, "network_mode", container.NetworkMode)
 		}
 		if container.Namespace.Kind != HostNamespace {
 			container.Interfaces, err = readInterfaceNames(procRoot, container.PID)
@@ -68,7 +73,7 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 		}
 		containers = append(containers, container)
 	}
-	return Inventory{Containers: containers}, nil
+	return Inventory{Containers: separateUnconfirmedSharers(containers, logger)}, nil
 }
 
 func (container Container) IsVPN() bool {
@@ -77,7 +82,10 @@ func (container Container) IsVPN() bool {
 	})
 }
 
-const hostNetworkMode = "host"
+const (
+	hostNetworkMode            = "host"
+	containerNetworkModePrefix = "container:"
+)
 
 func inspectRunningContainers(ctx context.Context, dockerClient *docker.Client) ([]docker.Container, error) {
 	containerIDs, err := dockerClient.ListContainerIDs(ctx)
@@ -98,11 +106,43 @@ func inspectRunningContainers(ctx context.Context, dockerClient *docker.Client) 
 	return runningContainers, nil
 }
 
-func resolveNamespace(container docker.Container) Namespace {
-	if container.NetworkMode == hostNetworkMode {
-		return Namespace{Kind: HostNamespace}
+func resolveNamespace(container docker.Container, runningContainers []docker.Container) Namespace {
+	ownNamespace := Namespace{Kind: OwnNamespace, Owner: container.Name}
+	joinedContainer := container
+	for range runningContainers {
+		if joinedContainer.NetworkMode == hostNetworkMode {
+			return Namespace{Kind: HostNamespace}
+		}
+		joinedReference, joinsContainer := strings.CutPrefix(joinedContainer.NetworkMode, containerNetworkModePrefix)
+		if !joinsContainer {
+			if joinedContainer.ID == container.ID {
+				return ownNamespace
+			}
+			return Namespace{Kind: SharedNamespace, Owner: joinedContainer.Name}
+		}
+		joinedIndex := slices.IndexFunc(runningContainers, func(candidate docker.Container) bool {
+			return candidate.ID == joinedReference || candidate.Name == joinedReference
+		})
+		if joinedIndex == -1 {
+			return ownNamespace
+		}
+		joinedContainer = runningContainers[joinedIndex]
 	}
-	return Namespace{Kind: OwnNamespace, Owner: container.Name}
+	return ownNamespace
+}
+
+func separateUnconfirmedSharers(containers []Container, logger *slog.Logger) []Container {
+	for index, container := range containers {
+		if container.Namespace.Kind != SharedNamespace {
+			continue
+		}
+		ownerIndex := slices.IndexFunc(containers, func(candidate Container) bool { return candidate.Name == container.Namespace.Owner })
+		if ownerIndex == -1 || !slices.Equal(containers[ownerIndex].Interfaces, container.Interfaces) {
+			logger.Warn("counted a container as its own namespace, because Wayout couldn't confirm it is in the namespace its network mode names", "container", container.Name, "network_mode", container.NetworkMode)
+			containers[index].Namespace = Namespace{Kind: OwnNamespace, Owner: container.Name}
+		}
+	}
+	return containers
 }
 
 func addresses(networks map[string]docker.NetworkEndpoint) map[string]netip.Addr {

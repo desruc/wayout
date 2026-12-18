@@ -81,28 +81,77 @@ func TestReadNamespaceAndVPN(t *testing.T) {
 	}{
 		{
 			name:          "VPN container with its tunnel up",
-			containers:    []docker.Container{runningContainer(1, "vpn-1", "network-1", 100)},
-			netDev:        map[int][]string{100: {"lo", "tunl0", "tun0", "eth0"}},
+			containers:    []docker.Container{vpnContainer},
+			netDev:        map[int][]string{100: vpnInterfaces},
 			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "vpn-1"},
 			wantVPN:       true,
 		},
 		{
 			name:          "VPN container with its tunnel down",
-			containers:    []docker.Container{runningContainer(1, "vpn-1", "network-1", 100)},
+			containers:    []docker.Container{dockerContainer(1, "vpn-1", "network-1", 100)},
 			netDev:        map[int][]string{100: {"lo", "tunl0", "eth0"}},
 			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "vpn-1"},
 		},
 		{
 			name:          "container with a WireGuard interface",
-			containers:    []docker.Container{runningContainer(1, "app-1", "bridge", 100)},
+			containers:    []docker.Container{dockerContainer(1, "app-1", "bridge", 100)},
 			netDev:        map[int][]string{100: {"lo", "wg0", "eth0"}},
 			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "app-1"},
 			wantVPN:       true,
 		},
 		{
 			name:          "host-network container on a host with a tunnel",
-			containers:    []docker.Container{runningContainer(1, "app-1", "host", 100)},
+			containers:    []docker.Container{dockerContainer(1, "app-1", "host", 100)},
 			netDev:        map[int][]string{100: {"lo", "eth0", "wg0", "docker0"}},
+			wantNamespace: Namespace{Kind: HostNamespace},
+		},
+		{
+			name:          "container joining a VPN container by ID",
+			containers:    []docker.Container{vpnContainer, dockerContainer(2, "app-1", "container:"+vpnContainer.ID, 200)},
+			netDev:        map[int][]string{100: vpnInterfaces, 200: vpnInterfaces},
+			wantNamespace: Namespace{Kind: SharedNamespace, Owner: "vpn-1"},
+			wantVPN:       true,
+		},
+		{
+			name:          "container joining a VPN container by name",
+			containers:    []docker.Container{vpnContainer, dockerContainer(2, "app-1", "container:vpn-1", 200)},
+			netDev:        map[int][]string{100: vpnInterfaces, 200: vpnInterfaces},
+			wantNamespace: Namespace{Kind: SharedNamespace, Owner: "vpn-1"},
+			wantVPN:       true,
+		},
+		{
+			name: "container joining a container that joins a VPN container",
+			containers: []docker.Container{
+				vpnContainer,
+				dockerContainer(2, "app-1", "container:vpn-1", 200),
+				dockerContainer(3, "app-2", "container:app-1", 300),
+			},
+			netDev:        map[int][]string{100: vpnInterfaces, 200: vpnInterfaces, 300: vpnInterfaces},
+			wantNamespace: Namespace{Kind: SharedNamespace, Owner: "vpn-1"},
+			wantVPN:       true,
+		},
+		{
+			name:          "container joining a VPN container that isn't running",
+			containers:    []docker.Container{dockerContainer(1, "vpn-1", "network-1", 0), dockerContainer(2, "app-1", "container:vpn-1", 200)},
+			netDev:        map[int][]string{200: {"lo", "tunl0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "app-1"},
+		},
+		{
+			name:          "container joining a container that doesn't exist",
+			containers:    []docker.Container{vpnContainer, dockerContainer(2, "app-1", "container:vpn-2", 200)},
+			netDev:        map[int][]string{100: vpnInterfaces, 200: {"lo", "tunl0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "app-1"},
+		},
+		{
+			name:          "container left in an old namespace after the VPN container it joined restarted",
+			containers:    []docker.Container{vpnContainer, dockerContainer(2, "app-1", "container:vpn-1", 200)},
+			netDev:        map[int][]string{100: vpnInterfaces, 200: {"lo", "tunl0"}},
+			wantNamespace: Namespace{Kind: OwnNamespace, Owner: "app-1"},
+		},
+		{
+			name:          "container joining a host-network container",
+			containers:    []docker.Container{dockerContainer(1, "app-1", "host", 100), dockerContainer(2, "app-2", "container:app-1", 200)},
+			netDev:        map[int][]string{100: {"lo", "eth0", "wg0"}, 200: {"lo", "eth0", "wg0"}},
 			wantNamespace: Namespace{Kind: HostNamespace},
 		},
 	}
@@ -134,41 +183,54 @@ func TestReadNamespaceAndVPN(t *testing.T) {
 
 func TestReadSkipsContainersThatStoppedBeforeTheirFilesWereRead(t *testing.T) {
 	procRoot := t.TempDir()
-	writeNetDev(t, procRoot, 200, "lo", "eth0")
+	writeNetDev(t, procRoot, 200, "lo", "tunl0")
+	writeNetDev(t, procRoot, 300, "lo", "eth0")
 	containers := []docker.Container{
-		runningContainer(1, "app-1", "bridge", 100),
-		runningContainer(2, "app-2", "bridge", 200),
+		vpnContainer,
+		dockerContainer(2, "app-1", "container:vpn-1", 200),
+		dockerContainer(3, "app-2", "bridge", 300),
 	}
 
 	inventory, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if names := containerNames(inventory); !slices.Equal(names, []string{"app-2"}) {
-		t.Errorf("containers = %v, want [app-2]", names)
+	if names := containerNames(inventory); !slices.Equal(names, []string{"app-1", "app-2"}) {
+		t.Errorf("containers = %v, want [app-1 app-2]", names)
+	}
+	joiningContainer := findContainer(t, inventory, "app-1")
+	if want := (Namespace{Kind: OwnNamespace, Owner: "app-1"}); joiningContainer.Namespace != want || joiningContainer.IsVPN() {
+		t.Errorf("container joining a stopped VPN container is in namespace %+v with IsVPN() %v, want %+v and false", joiningContainer.Namespace, joiningContainer.IsVPN(), want)
 	}
 }
 
 func TestReadFailsOnInterfacesItCannotParse(t *testing.T) {
 	procRoot := t.TempDir()
 	writeFile(t, filepath.Join(procRoot, "100", "net", "dev"), "not a net/dev file\n")
-	containers := []docker.Container{runningContainer(1, "app-1", "bridge", 100)}
+	containers := []docker.Container{dockerContainer(1, "app-1", "bridge", 100)}
 
 	if _, err := Read(context.Background(), fakeDockerClient(t, containers), procRoot, discardLogger); err == nil {
 		t.Errorf("Read succeeded on a malformed net/dev, want an error")
 	}
 }
 
-var discardLogger = slog.New(slog.DiscardHandler)
+var (
+	discardLogger = slog.New(slog.DiscardHandler)
+	vpnContainer  = dockerContainer(1, "vpn-1", "network-1", 100)
+	vpnInterfaces = []string{"lo", "tunl0", "tun0", "eth0"}
+)
 
-func runningContainer(idNumber int, name, networkMode string, pid int) docker.Container {
+func dockerContainer(idNumber int, name, networkMode string, pid int) docker.Container {
 	container := docker.Container{
 		ID:          fmt.Sprintf("%064x", idNumber),
 		Name:        name,
-		Status:      "running",
+		Status:      "exited",
 		PID:         pid,
 		NetworkMode: networkMode,
 		Networks:    map[string]docker.NetworkEndpoint{},
+	}
+	if pid > 0 {
+		container.Status = "running"
 	}
 	if networkMode != "host" && !strings.HasPrefix(networkMode, "container:") {
 		container.Networks[networkMode] = docker.NetworkEndpoint{IPv4Address: netip.AddrFrom4([4]byte{172, 18, 0, byte(idNumber + 1)})}
