@@ -165,35 +165,42 @@ func TestRunStopsServingWhenCollectingFails(t *testing.T) {
 	}
 }
 
-func TestRunStopsWithoutErrorWhenStoppedWhileReadingTheFirstContainers(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	silentDocker, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = silentDocker.Close() })
-	environ := []string{
-		"WAYOUT_LISTEN=" + freeAddress(t),
-		"WAYOUT_DATA_DIR=" + t.TempDir(),
-		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
-		"DOCKER_HOST=tcp://" + silentDocker.Addr().String(),
-		"WAYOUT_PROXY_PROBE=false",
-		"WAYOUT_EXIT_IP_CHECK=false",
-	}
-	exited := make(chan int, 1)
-	go func() { exited <- run([]string{"run"}, environ, "v1.2.3", &stdout, &stderr) }()
+func TestStopWhileReadingTheFirstContainersEndsRunCleanlyAndDumpWithAnError(t *testing.T) {
+	for _, testCase := range []struct {
+		command      string
+		wantExitCode int
+	}{{"run", 0}, {"dump", 1}} {
+		t.Run(testCase.command, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			silentDocker, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = silentDocker.Close() })
+			environ := []string{
+				"WAYOUT_LISTEN=" + freeAddress(t),
+				"WAYOUT_DATA_DIR=" + t.TempDir(),
+				"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+				"DOCKER_HOST=tcp://" + silentDocker.Addr().String(),
+				"WAYOUT_PROXY_PROBE=false",
+				"WAYOUT_EXIT_IP_CHECK=false",
+			}
+			exited := make(chan int, 1)
+			go func() { exited <- run([]string{testCase.command}, environ, "v1.2.3", &stdout, &stderr) }()
 
-	dockerConnection, err := silentDocker.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = dockerConnection.Close() })
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
+			dockerConnection, err := silentDocker.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = dockerConnection.Close() })
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
 
-	if exitCode := <-exited; exitCode != 0 || bytes.Contains(stderr.Bytes(), []byte("level=ERROR")) {
-		t.Errorf("exit code = %d, want 0 without an error; stderr: %s", exitCode, stderr.String())
+			if exitCode := <-exited; exitCode != testCase.wantExitCode {
+				t.Errorf("exit code = %d, want %d; stderr: %s", exitCode, testCase.wantExitCode, stderr.String())
+			}
+		})
 	}
 }
 

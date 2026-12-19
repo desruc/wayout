@@ -167,7 +167,7 @@ func withCollector(command string, openStore func(context.Context, string) (*sto
 	defer stop()
 	newCollector, err := collector.New(ctx, loadedConfig, logger)
 	if err != nil {
-		if ctx.Err() != nil {
+		if command == "run" && ctx.Err() != nil {
 			return 0
 		}
 		logger.Error("couldn't start", "error", err)
