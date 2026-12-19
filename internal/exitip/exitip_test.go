@@ -294,6 +294,50 @@ func TestRunFollowsTheRouteList(t *testing.T) {
 	})
 }
 
+func TestRunKeepsTheNextCheckOfARouteThatLeavesAndReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		checker := newTestChecker(t, testConfig())
+		checker.askProvider = func(context.Context, Route, *url.URL) netip.Addr { return exitIP }
+		start := time.Now()
+		var routesMutex sync.Mutex
+		routes := []Route{proxyRouteA}
+		go func() {
+			for range 6 {
+				time.Sleep(90 * time.Second)
+				routesMutex.Lock()
+				if len(routes) == 0 {
+					routes = []Route{proxyRouteA}
+				} else {
+					routes = nil
+				}
+				routesMutex.Unlock()
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+
+		var results []Result
+		checker.Run(ctx,
+			func() []Route {
+				routesMutex.Lock()
+				defer routesMutex.Unlock()
+				return slices.Clone(routes)
+			},
+			func(result Result) { results = append(results, result) },
+		)
+
+		checkTimes := checkTimesFor(results, proxyRouteA)
+		if len(checkTimes) < 2 {
+			t.Fatalf("route was checked at %v, want a first check and a later one", checkTimes)
+		}
+		for index := 1; index < len(checkTimes); index++ {
+			if interval := checkTimes[index].Sub(checkTimes[index-1]); interval < tunnelIntervalShortest {
+				t.Errorf("route was checked %v after its check at %v into the run, want at least %v between checks however often it leaves the list", interval, checkTimes[index-1].Sub(start), tunnelIntervalShortest)
+			}
+		}
+	})
+}
+
 func TestRunOffSwitchChecksNothing(t *testing.T) {
 	checker, err := NewChecker(config.Config{ExitIPCheck: false}, slog.New(slog.DiscardHandler))
 	if err != nil {
