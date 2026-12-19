@@ -44,7 +44,7 @@ func TestOpenMigratesEmptyDatabase(t *testing.T) {
 func TestOpenAgainKeepsSchemaAndData(t *testing.T) {
 	dataDir := t.TempDir()
 	firstStore := openStore(t, dataDir)
-	if _, err := firstStore.database.Exec("INSERT INTO containers (name) VALUES ('sonarr')"); err != nil {
+	if _, err := firstStore.database.Exec("INSERT INTO containers (name) VALUES ('app-1')"); err != nil {
 		t.Fatal(err)
 	}
 	firstSchema := schemaDefinitions(t, firstStore)
@@ -64,8 +64,8 @@ func TestOpenAgainKeepsSchemaAndData(t *testing.T) {
 	if err := secondStore.database.QueryRow("SELECT name FROM containers").Scan(&containerName); err != nil {
 		t.Fatal(err)
 	}
-	if containerName != "sonarr" {
-		t.Errorf("container name = %q, want sonarr", containerName)
+	if containerName != "app-1" {
+		t.Errorf("container name = %q, want app-1", containerName)
 	}
 }
 
@@ -146,7 +146,7 @@ func TestStoreUsesOneConnection(t *testing.T) {
 func TestSizeCountsDatabaseAndWriteAheadLog(t *testing.T) {
 	dataDir := t.TempDir()
 	store := openStore(t, dataDir)
-	if _, err := store.database.Exec("INSERT INTO containers (name) VALUES ('sonarr')"); err != nil {
+	if _, err := store.database.Exec("INSERT INTO containers (name) VALUES ('app-1')"); err != nil {
 		t.Fatal(err)
 	}
 

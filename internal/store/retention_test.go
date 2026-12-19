@@ -13,18 +13,18 @@ var retentionCutoff = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	containerIDs := insertContainers(t, store, "sonarr", "gluetun", "wireguard", "removed")
+	containerIDs := insertContainers(t, store, "app-1", "vpn-1", "vpn-2", "removed")
 	cutoffSecond := retentionCutoff.Unix()
 	oldSeconds := []int64{cutoffSecond - 3*3600 + 120, cutoffSecond - 3600 - 60, cutoffSecond - 60}
 	recentSeconds := []int64{cutoffSecond, cutoffSecond + 3600}
 
 	for _, second := range slices.Concat(oldSeconds, recentSeconds) {
-		insertMinuteRows(t, store, containerIDs["sonarr"], second, "shared_namespace", containerIDs["gluetun"])
-		execute(t, store, "INSERT INTO exit_ip_checks (checked_at, route_kind, vpn_container_id, exit_address) VALUES (?, 'vpn', ?, '203.0.113.9')", second, containerIDs["wireguard"])
+		insertMinuteRows(t, store, containerIDs["app-1"], second, "shared_namespace", containerIDs["vpn-1"])
+		execute(t, store, "INSERT INTO exit_ip_checks (checked_at, route_kind, vpn_container_id, exit_address) VALUES (?, 'vpn', ?, '203.0.113.9')", second, containerIDs["vpn-2"])
 	}
 	for _, second := range oldSeconds {
-		insertMinuteRows(t, store, containerIDs["gluetun"], second, "vpn", nil)
-		insertMinuteRows(t, store, containerIDs["wireguard"], second, "vpn", nil)
+		insertMinuteRows(t, store, containerIDs["vpn-1"], second, "vpn", nil)
+		insertMinuteRows(t, store, containerIDs["vpn-2"], second, "vpn", nil)
 		insertMinuteRows(t, store, containerIDs["removed"], second, "direct", nil)
 	}
 
@@ -36,11 +36,11 @@ func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 		query string
 		want  []string
 	}{
-		{"SELECT name FROM containers ORDER BY name", []string{"gluetun", "sonarr", "wireguard"}},
-		{"SELECT container_id || '@' || minute FROM traffic_minute ORDER BY 1", recentRowKeys(containerIDs["sonarr"], recentSeconds)},
-		{"SELECT container_id || '@' || minute FROM connections_minute ORDER BY 1", recentRowKeys(containerIDs["sonarr"], recentSeconds)},
-		{"SELECT container_id || '@' || observed_at FROM route_snapshots ORDER BY 1", recentRowKeys(containerIDs["sonarr"], recentSeconds)},
-		{"SELECT vpn_container_id || '@' || checked_at FROM exit_ip_checks ORDER BY 1", recentRowKeys(containerIDs["wireguard"], recentSeconds)},
+		{"SELECT name FROM containers ORDER BY name", []string{"app-1", "vpn-1", "vpn-2"}},
+		{"SELECT container_id || '@' || minute FROM traffic_minute ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
+		{"SELECT container_id || '@' || minute FROM connections_minute ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
+		{"SELECT container_id || '@' || observed_at FROM route_snapshots ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
+		{"SELECT vpn_container_id || '@' || checked_at FROM exit_ip_checks ORDER BY 1", recentRowKeys(containerIDs["vpn-2"], recentSeconds)},
 	} {
 		if got := queryStrings(t, store, check.query); !slices.Equal(got, check.want) {
 			t.Errorf("%s = %v, want %v", check.query, got, check.want)
@@ -50,7 +50,7 @@ func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 
 func TestDeleteBeforeSkipsEmptyHoursBeforeTheCutoff(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	containerID := insertContainers(t, store, "sonarr")["sonarr"]
+	containerID := insertContainers(t, store, "app-1")["app-1"]
 	zeroTimeSecond := time.Time{}.Unix()
 	insertMinuteRows(t, store, containerID, zeroTimeSecond, "direct", nil)
 	execute(t, store, "INSERT INTO exit_ip_checks (checked_at, route_kind, exit_address) VALUES (?, 'direct', '203.0.113.9')", zeroTimeSecond)
@@ -71,7 +71,7 @@ func TestDeleteBeforeSkipsEmptyHoursBeforeTheCutoff(t *testing.T) {
 
 func TestDeleteBeforeReleasesFreedSpace(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	containerID := insertContainers(t, store, "qbittorrent")["qbittorrent"]
+	containerID := insertContainers(t, store, "app-1")["app-1"]
 	execute(t, store, `
 		WITH RECURSIVE row_numbers (row_number) AS (SELECT 0 UNION ALL SELECT row_number + 1 FROM row_numbers WHERE row_number < 199999)
 		INSERT INTO connections_minute
