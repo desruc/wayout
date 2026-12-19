@@ -101,6 +101,13 @@ front of it before you expose it any further.
 | Path | What it answers |
 | --- | --- |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
+| `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it. For each, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
+| `GET /api/containers` | For the last 24 hours: each container seen in them by name, when it was last seen, its latest route (with the proxy's container, address and port, or the container whose network it shares), how many connections it made to public addresses while its route went through a proxy, and its 5 destinations with the most connections (address, port, protocol and count). The host's top destinations are listed separately, as the host. |
+
+These answers include container names, the Docker addresses of proxies,
+exit IPs and the public addresses containers connect to, which is what the
+page shows. They never include anything Wayout doesn't store, such as
+environment variables.
 
 Every other path answers `404`. Only `GET` and `HEAD` are answered; any
 other method gets `405`, so nothing can be changed through the port.
@@ -347,8 +354,9 @@ with mode `0600`:
   it is closed cleanly. If Wayout stops without closing it, they stay, and
   SQLite replays the log the next time Wayout opens the database.
 
-`wayout dump` opens the database read-only, and only if `wayout run` has
-already created it. It never changes the database, but if `wayout run`
+`wayout run` also opens the database a second time, read-only, for the API,
+so a slow request never holds up the minute's write. `wayout dump` opens the
+database read-only too, and only if `wayout run` has already created it. It never changes the database, but if `wayout run`
 isn't running, SQLite creates an empty `wayout.db-wal` and a
 `wayout.db-shm` to read it, and leaves them for `wayout run` to use.
 

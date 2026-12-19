@@ -83,7 +83,17 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 
 func runCollector(args, environ []string, stderr io.Writer) int {
 	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, loadedConfig config.Config, runningCollector *collector.Collector, database *store.Store, logger *slog.Logger) int {
-		server, err := api.Listen(loadedConfig.Listen, logger)
+		readingDatabase, err := store.OpenReadOnly(ctx, loadedConfig.DataDir)
+		if err != nil {
+			logger.Error("couldn't open the database for the API", "error", err)
+			return 1
+		}
+		defer func() {
+			if err := readingDatabase.Close(); err != nil {
+				logger.Error("couldn't close the database for the API", "error", err)
+			}
+		}()
+		server, err := api.Listen(loadedConfig, readingDatabase, logger)
 		if err != nil {
 			logger.Error("couldn't start", "error", err)
 			return 1

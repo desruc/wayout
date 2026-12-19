@@ -27,3 +27,8 @@ func (endpoints endpoints) writeJSON(writer http.ResponseWriter, status int, bod
 func (endpoints endpoints) writeError(writer http.ResponseWriter, status int, message string) {
 	endpoints.writeJSON(writer, status, errorBody{Error: message})
 }
+
+func (endpoints endpoints) writeReadError(writer http.ResponseWriter, err error) {
+	endpoints.logger.Error("couldn't answer a request, because reading the database failed", "error", err)
+	endpoints.writeError(writer, http.StatusInternalServerError, "couldn't read the database")
+}
