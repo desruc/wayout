@@ -123,6 +123,29 @@ func TestRunServesHealthUntilTerminated(t *testing.T) {
 	}
 }
 
+func TestRunStopsServingWhenCollectingFails(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	environ := []string{
+		"WAYOUT_LISTEN=" + freeAddress(t),
+		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+		"DOCKER_HOST=tcp://" + freeAddress(t),
+		"WAYOUT_PROXY_PROBE=false",
+		"WAYOUT_EXIT_IP_CHECK=false",
+	}
+	exited := make(chan int, 1)
+	go func() { exited <- run([]string{"run"}, environ, "v1.2.3", &stdout, &stderr) }()
+
+	select {
+	case exitCode := <-exited:
+		if exitCode != 1 {
+			t.Errorf("exit code = %d, want 1; stderr: %s", exitCode, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("wayout run kept serving after collecting failed")
+	}
+}
+
 func TestRunStopsWhenItCantListen(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	takenListener, err := net.Listen("tcp", "127.0.0.1:0")
