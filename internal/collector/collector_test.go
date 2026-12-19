@@ -252,6 +252,20 @@ func TestNewRefusesAHostWithoutAConnectionTable(t *testing.T) {
 	}
 }
 
+func TestRunRefusesToStartWhenNoContainersFilesCanBeRead(t *testing.T) {
+	database, _ := openStore(t)
+	collector := testCollector(database, nil)
+	collector.readInventory = func(context.Context) (inventory.Inventory, error) {
+		return inventory.Inventory{UnreadableContainerNames: []string{vpnContainer.Name, proxyClient.Name}}, nil
+	}
+
+	err := collector.Run(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "--pid=host") {
+		t.Errorf("Run with no readable container = %v, want an error naming --pid=host", err)
+	}
+}
+
 type sampleFunc func(inventory.Inventory) (aggregate.Sample, error)
 
 func (sample sampleFunc) Sample(containerInventory inventory.Inventory) (aggregate.Sample, error) {

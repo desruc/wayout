@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -127,7 +128,7 @@ func (collector *Collector) newCollection() *collection {
 }
 
 func (collection *collection) run(ctx context.Context) error {
-	if err := collection.refreshInventory(ctx); err != nil {
+	if err := collection.readFirstInventory(ctx); err != nil {
 		return err
 	}
 	lastExitIPChecks, err := collection.store.LatestExitIPChecks(ctx)
@@ -175,7 +176,7 @@ func (collection *collection) run(ctx context.Context) error {
 }
 
 func (collection *collection) look(ctx context.Context) (Picture, error) {
-	if err := collection.refreshInventory(ctx); err != nil {
+	if err := collection.readFirstInventory(ctx); err != nil {
 		return Picture{}, err
 	}
 	sample, err := collection.sampler.Sample(collection.inventory)
@@ -214,6 +215,18 @@ func nextSampleTime(now time.Time) time.Time {
 		next = next.Add(sampleInterval)
 	}
 	return next
+}
+
+func (collection *collection) readFirstInventory(ctx context.Context) error {
+	if err := collection.refreshInventory(ctx); err != nil {
+		return err
+	}
+	if len(collection.inventory.UnreadableContainerNames) > 0 && !slices.ContainsFunc(collection.inventory.Containers, func(container inventory.Container) bool {
+		return container.Namespace.Kind != inventory.HostNamespace
+	}) {
+		return errors.New("can't read the network files of any running container under WAYOUT_PROC_ROOT, so Wayout would see only the host; run Wayout with --pid=host, and check that WAYOUT_PROC_ROOT is the host's /proc")
+	}
+	return nil
 }
 
 func (collection *collection) refreshInventory(ctx context.Context) error {

@@ -199,6 +199,9 @@ func TestReadSkipsContainersThatStoppedBeforeTheirFilesWereRead(t *testing.T) {
 	if names := containerNames(inventory); !slices.Equal(names, []string{"app-1", "app-2"}) {
 		t.Errorf("containers = %v, want [app-1 app-2]", names)
 	}
+	if want := []string{"vpn-1"}; !slices.Equal(inventory.UnreadableContainerNames, want) {
+		t.Errorf("unreadable containers = %v, want %v", inventory.UnreadableContainerNames, want)
+	}
 	joiningContainer := findContainer(t, inventory, "app-1")
 	if want := (Namespace{Kind: OwnNamespace, Owner: "app-1"}); joiningContainer.Namespace != want || joiningContainer.IsVPN() {
 		t.Errorf("container joining a stopped VPN container is in namespace %+v with IsVPN() %v, want %+v and false", joiningContainer.Namespace, joiningContainer.IsVPN(), want)

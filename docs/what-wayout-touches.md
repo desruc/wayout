@@ -32,7 +32,10 @@ When each command reads them:
   running container, once.
 
 A container whose files are gone when Wayout reads them has stopped, and is
-skipped with a warning until the next refresh.
+skipped with a warning until the next refresh. If that happens to every
+running container that has its own namespace or shares one when
+`wayout run` or `wayout dump` starts, they refuse to start: Wayout is
+probably not running with `--pid=host`, and would see only the host.
 
 `wayout sanitise <raw-folder> <folder>` reads a raw snapshot that
 `wayout snapshot --raw` wrote: the files listed under "Files written" below,
