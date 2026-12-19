@@ -44,7 +44,11 @@ func TestTrafficCountsCounterDeltasAndTreatsADecreaseAsAReset(t *testing.T) {
 			"vpn-1": {counters("eth0", 52_500, 5_500), counters("tun0", 700, 70)},
 		}},
 	} {
-		aggregator.Add(Sample{Time: firstMinute.Add(time.Duration(sample.secondsAfterFirstMinute) * time.Second), InterfacesByNamespaceOwner: sample.interfaces})
+		interfacesByNamespace := map[inventory.Namespace][]netdev.Interface{}
+		for containerName, interfaces := range sample.interfaces {
+			interfacesByNamespace[inventory.Namespace{Kind: inventory.OwnNamespace, Owner: containerName}] = interfaces
+		}
+		aggregator.Add(Sample{Time: firstMinute.Add(time.Duration(sample.secondsAfterFirstMinute) * time.Second), InterfacesByNamespace: interfacesByNamespace})
 	}
 
 	wantFirstMinute := []store.Minute{{
@@ -72,6 +76,28 @@ func TestTrafficCountsCounterDeltasAndTreatsADecreaseAsAReset(t *testing.T) {
 	}
 	if got := aggregator.TakeCompletedMinutes(firstMinute.Add(2 * time.Minute)); got != nil {
 		t.Errorf("TakeCompletedMinutes again = %s, want nothing", formatMinutes(got))
+	}
+}
+
+func TestTrafficIsStoredOnlyForContainersWithTheirOwnNamespace(t *testing.T) {
+	aggregator := New()
+	ownNamespace := inventory.Namespace{Kind: inventory.OwnNamespace, Owner: "app-1"}
+	sharedNamespace := inventory.Namespace{Kind: inventory.SharedNamespace, Owner: "app-1"}
+	hostNamespace := inventory.Namespace{Kind: inventory.HostNamespace}
+	for sampleIndex, receivedBytes := range []uint64{1_000, 1_500} {
+		aggregator.Add(Sample{
+			Time: firstMinute.Add(time.Duration(sampleIndex*10) * time.Second),
+			InterfacesByNamespace: map[inventory.Namespace][]netdev.Interface{
+				ownNamespace:    {counters("eth0", receivedBytes, 100)},
+				sharedNamespace: {counters("eth0", receivedBytes*3, 100)},
+				hostNamespace:   {counters("br0", receivedBytes*5, 100)},
+			},
+		})
+	}
+
+	want := []store.Minute{{Start: firstMinute, Traffic: []store.Traffic{{ContainerName: "app-1", ReceivedBytes: 500}}}}
+	if got := aggregator.TakeCompletedMinutes(firstMinute.Add(time.Minute)); !reflect.DeepEqual(got, want) {
+		t.Errorf("TakeCompletedMinutes = %s, want only app-1's own namespace %s", formatMinutes(got), formatMinutes(want))
 	}
 }
 

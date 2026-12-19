@@ -17,9 +17,9 @@ import (
 const HostContainerName = "(host)"
 
 type Sample struct {
-	Time                       time.Time
-	InterfacesByNamespaceOwner map[string][]netdev.Interface
-	Connections                []attribution.Connection
+	Time                  time.Time
+	InterfacesByNamespace map[inventory.Namespace][]netdev.Interface
+	Connections           []attribution.Connection
 }
 
 type Aggregator struct {
@@ -36,8 +36,10 @@ func New() *Aggregator {
 
 func (aggregator *Aggregator) Add(sample Sample) {
 	minuteSecond := sample.Time.Truncate(time.Minute).Unix()
-	for containerName, interfaces := range sample.InterfacesByNamespaceOwner {
-		aggregator.addTraffic(minuteSecond, containerName, interfaces)
+	for namespace, interfaces := range sample.InterfacesByNamespace {
+		if namespace.Kind == inventory.OwnNamespace {
+			aggregator.addTraffic(minuteSecond, namespace.Owner, interfaces)
+		}
 	}
 	for _, connection := range sample.Connections {
 		key := connectionKey{containerName: recordedContainerName(connection), protocol: connection.Protocol, tuple: connection.Original}
