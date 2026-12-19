@@ -32,8 +32,6 @@ const (
 	hostPID           = 1
 )
 
-const sharedNamespaceRouteKind = "shared_namespace"
-
 type Collector struct {
 	retention         time.Duration
 	logger            *slog.Logger
@@ -286,7 +284,7 @@ func (collection *collection) finishMinute(ctx context.Context, minute time.Time
 	}
 
 	classifiedRoutes := collection.classify()
-	if err := collection.store.WriteRoutes(ctx, minute, routeSnapshots(classifiedRoutes)); err != nil {
+	if err := collection.store.WriteRoutes(ctx, minute, routes.Snapshots(classifiedRoutes)); err != nil {
 		collection.logger.Error("lost a minute of routes, because writing them failed", "minute", minute, "error", err)
 	}
 	collection.logRouteChanges(classifiedRoutes)
@@ -298,21 +296,6 @@ func (collection *collection) classify() []routes.Route {
 	probeResults := maps.Clone(collection.probeResults)
 	collection.sharedMutex.Unlock()
 	return routes.Classify(collection.inventory, collection.recentConnectionList(), probeResults)
-}
-
-func routeSnapshots(classifiedRoutes []routes.Route) []store.RouteSnapshot {
-	snapshots := make([]store.RouteSnapshot, 0, len(classifiedRoutes))
-	for _, route := range classifiedRoutes {
-		snapshot := store.RouteSnapshot{ContainerName: route.Container, Kind: string(route.Kind)}
-		if route.Proxy != nil {
-			snapshot.ProxyAddress = route.Proxy.Endpoint
-		}
-		if route.Namespace.Kind == inventory.SharedNamespace {
-			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceRouteKind, NamespaceContainerName: route.Namespace.Owner}
-		}
-		snapshots = append(snapshots, snapshot)
-	}
-	return snapshots
 }
 
 func (collection *collection) logRouteChanges(classifiedRoutes []routes.Route) {

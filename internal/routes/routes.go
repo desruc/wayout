@@ -9,6 +9,7 @@ import (
 	"github.com/desruc/wayout/internal/exitip"
 	"github.com/desruc/wayout/internal/inventory"
 	"github.com/desruc/wayout/internal/probe"
+	"github.com/desruc/wayout/internal/store"
 )
 
 type Route struct {
@@ -84,6 +85,23 @@ func ExitIPRoutes(routes []Route) ([]exitip.Route, error) {
 	}
 	return exitIPRoutes, nil
 }
+
+func Snapshots(classifiedRoutes []Route) []store.RouteSnapshot {
+	snapshots := make([]store.RouteSnapshot, 0, len(classifiedRoutes))
+	for _, route := range classifiedRoutes {
+		snapshot := store.RouteSnapshot{ContainerName: route.Container, Kind: string(route.Kind)}
+		if route.Proxy != nil {
+			snapshot.ProxyAddress = route.Proxy.Endpoint
+		}
+		if route.Namespace.Kind == inventory.SharedNamespace {
+			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceSnapshotKind, NamespaceContainerName: route.Namespace.Owner}
+		}
+		snapshots = append(snapshots, snapshot)
+	}
+	return snapshots
+}
+
+const sharedNamespaceSnapshotKind = "shared_namespace"
 
 func namespaceRoute(container inventory.Container, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result) Route {
 	switch {
