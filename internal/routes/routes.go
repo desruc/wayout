@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"slices"
 
+	"github.com/desruc/wayout/internal/aggregate"
 	"github.com/desruc/wayout/internal/attribution"
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/exitip"
@@ -102,6 +103,9 @@ func Snapshots(classifiedRoutes []Route) ([]store.RouteSnapshot, error) {
 		}
 		if route.Namespace.Kind == inventory.SharedNamespace {
 			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceSnapshotKind, NamespaceContainerName: route.Namespace.Owner}
+		}
+		if route.Namespace.Kind == inventory.HostNamespace {
+			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceSnapshotKind, NamespaceContainerName: aggregate.HostContainerName}
 		}
 		snapshots = append(snapshots, snapshot)
 	}

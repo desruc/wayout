@@ -99,6 +99,9 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 }
 
 func newContainerRoute(routeSnapshot store.RouteSnapshot) containerRoute {
+	if routeSnapshot.NamespaceContainerName == aggregate.HostContainerName {
+		return containerRoute{Kind: "host_network"}
+	}
 	route := containerRoute{Kind: routeSnapshot.Kind, NamespaceContainer: routeSnapshot.NamespaceContainerName}
 	if routeSnapshot.ProxyAddress.IsValid() {
 		route.Proxy = &routeProxy{Container: routeSnapshot.ProxyContainerName, Endpoint: routeSnapshot.ProxyAddress}

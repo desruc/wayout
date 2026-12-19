@@ -102,7 +102,7 @@ front of it before you expose it any further.
 | --- | --- |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
 | `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or not probed). For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
-| `GET /api/containers` | For the last 24 hours: each container seen in them by name, when it was last seen, its latest route (with the proxy's container, address and port, or the container whose network it shares), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol and that count). The host's top destinations are listed separately, as the host. |
+| `GET /api/containers` | For the last 24 hours: each container seen in them by name, when it was last seen, its latest route (with the proxy's container, address and port, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol and that count). The host's top destinations are listed separately, as the host. |
 
 These answers include container names, the Docker addresses of proxies,
 exit IPs and the public addresses containers connect to, which is what the
@@ -435,9 +435,10 @@ connections and traffic are the other container's.
 For routes, Wayout stores each running container's route every minute:
 direct, VPN, proxy or possible proxy with the proxy's address and port and
 the name of the container the proxy is in, or the name of the container
-whose namespace it shares. For a proxy, it also stores what the probe found:
-a proxy, a proxy that needs a password, or a proxy whose check failed. The
-route comes from the connections seen in the last 15 minutes.
+whose namespace it shares. A container on the host's network is stored as
+sharing the namespace of `(host)`. For a proxy, it also stores what the
+probe found: a proxy, a proxy that needs a password, or a proxy whose check
+failed. The route comes from the connections seen in the last 15 minutes.
 
 For each exit-IP check, Wayout stores when it ran, whether it was direct or
 through a proxy (with the proxy's address and port), and the exit IP it

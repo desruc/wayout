@@ -277,7 +277,7 @@ func TestExitIPRoutesCheckEachVerifiedProxyOnce(t *testing.T) {
 	}
 }
 
-func TestSnapshotsRecordTheProxyAndTheSharedNamespace(t *testing.T) {
+func TestSnapshotsRecordTheProxyAndTheSharedNamespaceOrHostNetwork(t *testing.T) {
 	proxyEndpoint := netip.MustParseAddrPort("172.18.0.3:8888")
 	classifiedRoutes := Classify(testInventory, []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, proxyEndpoint.String())}, map[netip.AddrPort]probe.Result{
 		proxyEndpoint: {Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolHTTP},
@@ -293,7 +293,7 @@ func TestSnapshotsRecordTheProxyAndTheSharedNamespace(t *testing.T) {
 		{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyEndpoint, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy_needs_password"},
 		{ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"},
 		{ContainerName: "app-3", Kind: "shared_namespace", NamespaceContainerName: "vpn-1"},
-		{ContainerName: "app-4", Kind: "direct"},
+		{ContainerName: "app-4", Kind: "shared_namespace", NamespaceContainerName: "(host)"},
 		{ContainerName: "app-5", Kind: "direct"},
 	}
 	if !slices.Equal(got, want) {

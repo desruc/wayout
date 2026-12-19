@@ -64,6 +64,11 @@ func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.
 			t.Errorf("%s route = %+v, want %+v", name, route, wantProxyRoute)
 		}
 	}
+	for _, name := range []string{"app-1", "app-4", "app-5"} {
+		if route := rowsByName[name].Route; !reflect.DeepEqual(route, containerRoute{Kind: "host_network"}) {
+			t.Errorf("%s route = %+v, want host_network, since its connections are listed under the host", name, route)
+		}
+	}
 	for name, row := range rowsByName {
 		wantBypassDestinations := 0
 		if name == "app-6" {
