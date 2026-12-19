@@ -50,8 +50,9 @@ touches](docs/what-wayout-touches.md#docker-api-endpoints) lists what the
 proxy needs to allow.
 
 Once it's running, open `http://<server>:3020/` for the page, and
-`http://<server>:3020/healthz` answers `{"status":"ok"}`. There's no login, so keep the port on your LAN, and put
-a reverse proxy that adds one in front of it before you expose it further.
+`http://<server>:3020/healthz` answers `{"status":"ok"}`. There's no login,
+so keep the port on your LAN, and put a reverse proxy that adds one in front
+of it before you expose it further.
 [What Wayout touches](docs/what-wayout-touches.md#listening-port) lists what
 the port serves.
 

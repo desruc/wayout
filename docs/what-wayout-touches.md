@@ -114,8 +114,9 @@ The page loads everything from Wayout itself: no fonts, scripts, images or
 anything else from another server, and no analytics. Its files are sent with
 the content security policy `default-src 'self'; img-src 'self' data:`, so
 the browser refuses to load a file from any other address, or to let the
-page's scripts send a request to one, even if a later change tried to. While it's open in a visible tab, the page asks
-`/api/summary` for the latest picture once a minute.
+page's scripts fetch from one, even if a later change tried to. While it's
+open in a visible tab, the page asks `/api/summary` for the latest picture
+once a minute.
 
 Every other path answers `404`. Only `GET` and `HEAD` are answered; any
 other method gets `405`, so nothing can be changed through the port.
