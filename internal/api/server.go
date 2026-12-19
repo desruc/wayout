@@ -11,6 +11,7 @@ import (
 
 	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/store"
+	"github.com/desruc/wayout/web"
 )
 
 const (
@@ -74,6 +75,7 @@ func newHandler(endpoints endpoints) http.Handler {
 	routes.HandleFunc("GET /healthz", endpoints.serveHealth)
 	routes.HandleFunc("GET /api/summary", endpoints.serveSummary)
 	routes.HandleFunc("GET /api/containers", endpoints.serveContainers)
+	routes.Handle("GET /", servePage(web.Files()))
 	return endpoints.allowOnlyReads(routes)
 }
 
