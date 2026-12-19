@@ -19,7 +19,7 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 			{ContainerName: "vpn-1", Kind: "vpn"},
 		},
 		{
-			{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-2"},
+			{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-2", ProxyVerdict: "proxy_check_failed"},
 		},
 	} {
 		if err := store.WriteRoutes(t.Context(), minuteStart, routeSnapshots); err != nil {
@@ -27,8 +27,8 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 		}
 	}
 
-	query := "SELECT concat_ws(' ', container.name, observed_at, kind, ifnull(namespace.name, 'null'), ifnull(proxy_address, 'null'), ifnull(proxy.name, 'null')) FROM route_snapshots JOIN containers AS container ON container.id = container_id LEFT JOIN containers AS namespace ON namespace.id = namespace_container_id LEFT JOIN containers AS proxy ON proxy.id = proxy_container_id ORDER BY container.name"
-	want := []string{"app-1 1797674640 proxy null 172.18.0.5:8888 vpn-2", "app-2 1797674640 shared_namespace app-1 null null", "vpn-1 1797674640 vpn null null null"}
+	query := "SELECT concat_ws(' ', container.name, observed_at, kind, ifnull(namespace.name, 'null'), ifnull(proxy_address, 'null'), ifnull(proxy.name, 'null'), ifnull(proxy_verdict, 'null')) FROM route_snapshots JOIN containers AS container ON container.id = container_id LEFT JOIN containers AS namespace ON namespace.id = namespace_container_id LEFT JOIN containers AS proxy ON proxy.id = proxy_container_id ORDER BY container.name"
+	want := []string{"app-1 1797674640 proxy null 172.18.0.5:8888 vpn-2 proxy_check_failed", "app-2 1797674640 shared_namespace app-1 null null null", "vpn-1 1797674640 vpn null null null null"}
 	if got := queryStrings(t, store, query); !slices.Equal(got, want) {
 		t.Errorf("route snapshots = %v, want %v", got, want)
 	}
@@ -40,7 +40,7 @@ func TestLatestRoutesGiveEachContainersLastRouteInTheRange(t *testing.T) {
 	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
 	for minuteIndex, routeSnapshots := range [][]RouteSnapshot{
 		{{ContainerName: "app-1", Kind: "direct"}, {ContainerName: "vpn-1", Kind: "vpn"}},
-		{{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}},
+		{{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy"}},
 		{{ContainerName: "app-1", Kind: "direct"}, {ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"}},
 	} {
 		if err := store.WriteRoutes(t.Context(), firstMinute.Add(time.Duration(minuteIndex)*time.Minute), routeSnapshots); err != nil {
@@ -58,7 +58,7 @@ func TestLatestRoutesGiveEachContainersLastRouteInTheRange(t *testing.T) {
 	}
 
 	wantLatestRoutes := []ObservedRoute{
-		{ObservedAt: firstMinute.Add(time.Minute), RouteSnapshot: RouteSnapshot{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}},
+		{ObservedAt: firstMinute.Add(time.Minute), RouteSnapshot: RouteSnapshot{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy"}},
 		{ObservedAt: firstMinute, RouteSnapshot: RouteSnapshot{ContainerName: "vpn-1", Kind: "vpn"}},
 	}
 	if !slices.Equal(latestRoutes, wantLatestRoutes) {

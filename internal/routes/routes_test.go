@@ -280,14 +280,17 @@ func TestExitIPRoutesCheckEachVerifiedProxyOnce(t *testing.T) {
 func TestSnapshotsRecordTheProxyAndTheSharedNamespace(t *testing.T) {
 	proxyEndpoint := netip.MustParseAddrPort("172.18.0.3:8888")
 	classifiedRoutes := Classify(testInventory, []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, proxyEndpoint.String())}, map[netip.AddrPort]probe.Result{
-		proxyEndpoint: {Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP},
+		proxyEndpoint: {Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolHTTP},
 	})
 
-	got := Snapshots(classifiedRoutes)
+	got, err := Snapshots(classifiedRoutes)
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
 
 	want := []store.RouteSnapshot{
 		{ContainerName: "vpn-1", Kind: "vpn"},
-		{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyEndpoint, ProxyContainerName: "vpn-1"},
+		{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyEndpoint, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy_needs_password"},
 		{ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"},
 		{ContainerName: "app-3", Kind: "shared_namespace", NamespaceContainerName: "vpn-1"},
 		{ContainerName: "app-4", Kind: "direct"},

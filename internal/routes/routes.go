@@ -86,19 +86,26 @@ func ExitIPRoutes(routes []Route) ([]exitip.Route, error) {
 	return exitIPRoutes, nil
 }
 
-func Snapshots(classifiedRoutes []Route) []store.RouteSnapshot {
+func Snapshots(classifiedRoutes []Route) ([]store.RouteSnapshot, error) {
 	snapshots := make([]store.RouteSnapshot, 0, len(classifiedRoutes))
 	for _, route := range classifiedRoutes {
 		snapshot := store.RouteSnapshot{ContainerName: route.Container, Kind: string(route.Kind)}
 		if route.Proxy != nil {
 			snapshot.ProxyAddress, snapshot.ProxyContainerName = route.Proxy.Endpoint, route.Proxy.Container
 		}
+		if route.Kind == Proxy {
+			verdict, err := route.Proxy.Probe.Verdict.MarshalText()
+			if err != nil {
+				return nil, err
+			}
+			snapshot.ProxyVerdict = string(verdict)
+		}
 		if route.Namespace.Kind == inventory.SharedNamespace {
 			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceSnapshotKind, NamespaceContainerName: route.Namespace.Owner}
 		}
 		snapshots = append(snapshots, snapshot)
 	}
-	return snapshots
+	return snapshots, nil
 }
 
 const sharedNamespaceSnapshotKind = "shared_namespace"

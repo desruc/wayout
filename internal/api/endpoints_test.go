@@ -88,7 +88,7 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 	directCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-20 * time.Minute), ExitAddress: directExitIP}
 	proxyCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-5 * time.Minute), ProxyAddress: fixtureProxyAddress, ExitAddress: vpnExitIP}
 	failedProxyCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-time.Minute), ProxyAddress: fixtureProxyAddress}
-	proxies := []summaryProxy{{Endpoint: fixtureProxyAddress, Verified: true}}
+	proxies := []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy"}}
 
 	tests := []struct {
 		name         string
@@ -103,7 +103,17 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 			checks:      []store.ExitIPCheck{directCheck},
 			want: []summaryRoute{
 				{Kind: "direct", Status: exitIPChecked, ExitIP: directExitIP, CheckedAt: directCheck.CheckedAt},
-				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress}}, Status: exitIPNotChecked},
+				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "not_probed"}}, Status: exitIPNotChecked},
+			},
+		},
+		{
+			name:         "a VPN whose proxy needs a password isn't checked",
+			probeResults: map[netip.AddrPort]probe.Result{fixtureProxyAddress: {Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolSOCKS5}},
+			exitIPCheck:  true,
+			checks:       []store.ExitIPCheck{directCheck},
+			want: []summaryRoute{
+				{Kind: "direct", Status: exitIPChecked, ExitIP: directExitIP, CheckedAt: directCheck.CheckedAt},
+				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy_needs_password"}}, Status: exitIPNotChecked},
 			},
 		},
 		{
@@ -204,7 +214,10 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	}
 	t.Cleanup(func() { _ = database.Close() })
 
-	routeSnapshots := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults))
+	routeSnapshots, err := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults))
+	if err != nil {
+		t.Fatalf("routes.Snapshots: %v", err)
+	}
 	aggregator := aggregate.New()
 	for minuteIndex := range 2 {
 		minuteStart := fixtureNow.Truncate(time.Minute).Add(time.Duration(minuteIndex-2) * time.Minute)

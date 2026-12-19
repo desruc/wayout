@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -26,8 +27,10 @@ type summaryRoute struct {
 
 type summaryProxy struct {
 	Endpoint netip.AddrPort `json:"endpoint"`
-	Verified bool           `json:"verified"`
+	Verdict  string         `json:"verdict"`
 }
+
+const notProbedVerdict = "not_probed"
 
 type exitIPStatus string
 
@@ -77,13 +80,9 @@ func (endpoints endpoints) summaryRoutes(currentRoutes []store.ObservedRoute, ex
 			continue
 		}
 		proxies := proxiesByContainer[route.ProxyContainerName]
-		index := slices.IndexFunc(proxies, func(proxy summaryProxy) bool { return proxy.Endpoint == route.ProxyAddress })
-		if index == -1 {
-			proxies = append(proxies, summaryProxy{Endpoint: route.ProxyAddress})
-			index = len(proxies) - 1
+		if !slices.ContainsFunc(proxies, func(proxy summaryProxy) bool { return proxy.Endpoint == route.ProxyAddress }) {
+			proxiesByContainer[route.ProxyContainerName] = append(proxies, summaryProxy{Endpoint: route.ProxyAddress, Verdict: cmp.Or(route.ProxyVerdict, notProbedVerdict)})
 		}
-		proxies[index].Verified = proxies[index].Verified || route.Kind == "proxy"
-		proxiesByContainer[route.ProxyContainerName] = proxies
 	}
 
 	for _, route := range currentRoutes {
@@ -96,8 +95,8 @@ func (endpoints endpoints) summaryRoutes(currentRoutes []store.ObservedRoute, ex
 		var checked, checkable bool
 		for _, proxy := range proxies {
 			check, proxyChecked := checksByProxyAddress[proxy.Endpoint]
-			checkable = checkable || proxy.Verified
-			if proxy.Verified && proxyChecked && check.CheckedAt.After(latestCheck.CheckedAt) {
+			checkable = checkable || proxy.Verdict == "proxy"
+			if proxy.Verdict == "proxy" && proxyChecked && check.CheckedAt.After(latestCheck.CheckedAt) {
 				latestCheck, checked = check, true
 			}
 		}

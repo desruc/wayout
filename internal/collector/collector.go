@@ -284,7 +284,11 @@ func (collection *collection) finishMinute(ctx context.Context, minute time.Time
 	}
 
 	classifiedRoutes := collection.classify()
-	if err := collection.store.WriteRoutes(ctx, minute, routes.Snapshots(classifiedRoutes)); err != nil {
+	routeSnapshots, err := routes.Snapshots(classifiedRoutes)
+	if err == nil {
+		err = collection.store.WriteRoutes(ctx, minute, routeSnapshots)
+	}
+	if err != nil {
 		collection.logger.Error("lost a minute of routes, because writing them failed", "minute", minute, "error", err)
 	}
 	collection.logRouteChanges(classifiedRoutes)
