@@ -45,6 +45,10 @@ func ProxyRoute(protocol probe.Protocol, endpoint netip.AddrPort) (Route, error)
 	return Route{proxyProtocol: protocol, proxyEndpoint: endpoint}, nil
 }
 
+func (route Route) ProxyEndpoint() netip.AddrPort {
+	return route.proxyEndpoint
+}
+
 type Outcome int
 
 const (
