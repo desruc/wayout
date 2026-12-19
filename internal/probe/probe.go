@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"net"
@@ -33,6 +34,23 @@ const (
 	VerdictProxyCheckFailed
 	VerdictNotProxy
 )
+
+func (verdict Verdict) MarshalText() ([]byte, error) {
+	switch verdict {
+	case VerdictNotProbed:
+		return []byte("not_probed"), nil
+	case VerdictProxy:
+		return []byte("proxy"), nil
+	case VerdictProxyNeedsPassword:
+		return []byte("proxy_needs_password"), nil
+	case VerdictProxyCheckFailed:
+		return []byte("proxy_check_failed"), nil
+	case VerdictNotProxy:
+		return []byte("not_proxy"), nil
+	default:
+		return nil, fmt.Errorf("unknown probe verdict %d", int(verdict))
+	}
+}
 
 type Protocol string
 

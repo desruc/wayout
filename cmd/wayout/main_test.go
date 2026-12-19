@@ -2,8 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"path/filepath"
 	"testing"
+
+	"github.com/desruc/wayout/internal/snapshot/snapshottest"
 )
+
+const fixtureFolder = "../../testdata/snapshots/server-1"
 
 func TestRunPrintsVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
@@ -50,7 +56,7 @@ func TestRunRejectsUnexpectedArgument(t *testing.T) {
 func TestRunRejectsInvalidConfiguration(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	exitCode := run(nil, []string{"WAYOUT_RETENTON=7d"}, "v1.2.3", &stdout, &stderr)
+	exitCode := run([]string{"run"}, []string{"WAYOUT_RETENTON=7d"}, "v1.2.3", &stdout, &stderr)
 
 	if exitCode != 2 {
 		t.Errorf("exit code = %d, want 2", exitCode)
@@ -60,18 +66,80 @@ func TestRunRejectsInvalidConfiguration(t *testing.T) {
 	}
 }
 
-func TestRunLogsOutwardFeatures(t *testing.T) {
+func TestRunLogsOutwardFeaturesBeforeStarting(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	environ := []string{
+		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_PROC_ROOT=" + t.TempDir(),
 		"WAYOUT_PROXY_PROBE=false",
 		"WAYOUT_IP_PROVIDERS_TUNNEL=https://user:secret@ip.example.com/,http://192.0.2.10/ip",
 	}
 
-	run(nil, environ, "v1.2.3", &stdout, &stderr)
+	exitCode := run([]string{"run"}, environ, "v1.2.3", &stdout, &stderr)
 
-	want := `level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/ ip_providers_tunnel=https://user:xxxxx@ip.example.com/,http://<redacted>/ip`
-	if !bytes.Contains(stderr.Bytes(), []byte(want)) {
-		t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
+	if exitCode != 1 {
+		t.Errorf("exit code = %d, want 1 for a proc root without the host's connection table", exitCode)
+	}
+	for _, want := range []string{
+		`level=INFO msg="outward-touching features" proxy_probe=false exit_ip_check=true ip_providers_direct=https://am.i.mullvad.net/ip,https://v4.ident.me/,https://ipv4.seeip.org/ ip_providers_tunnel=https://user:xxxxx@ip.example.com/,http://<redacted>/ip`,
+		"can't read the host's connection table",
+	} {
+		if !bytes.Contains(stderr.Bytes(), []byte(want)) {
+			t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
+		}
+	}
+}
+
+func TestDumpPrintsTheFixtureAsJSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	dockerEndpoint := snapshottest.ServeDocker(t, fixtureFolder)
+	environ := []string{
+		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+		"DOCKER_HOST=tcp://" + dockerEndpoint.Address,
+		"WAYOUT_PROXY_PROBE=false",
+		"WAYOUT_EXIT_IP_CHECK=false",
+	}
+
+	exitCode := run([]string{"dump"}, environ, "v1.2.3", &stdout, &stderr)
+
+	if exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr: %s", exitCode, stderr.String())
+	}
+	var printed struct {
+		Containers []struct {
+			Name  string
+			VPN   bool
+			Route struct {
+				Kind  string
+				Proxy struct {
+					Container string
+					Verdict   string
+				}
+			}
+		}
+		Destinations []struct{ Connections int }
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &printed); err != nil {
+		t.Fatalf("stdout isn't JSON: %v\n%s", err, stdout.String())
+	}
+	routeKinds := map[string]string{}
+	for _, container := range printed.Containers {
+		routeKinds[container.Name] = container.Route.Kind
+		if container.Route.Kind == "possible_proxy" && (container.Route.Proxy.Container != "vpn-1" || container.Route.Proxy.Verdict != "not_probed") {
+			t.Errorf("%s's proxy = %+v, want vpn-1, not probed", container.Name, container.Route.Proxy)
+		}
+		if container.VPN != (container.Name == "vpn-1") {
+			t.Errorf("%s vpn = %v, want only vpn-1 to be a VPN container", container.Name, container.VPN)
+		}
+	}
+	for containerName, wantKind := range map[string]string{"vpn-1": "vpn", "app-6": "possible_proxy", "app-7": "direct"} {
+		if routeKinds[containerName] != wantKind {
+			t.Errorf("%s route = %q, want %q", containerName, routeKinds[containerName], wantKind)
+		}
+	}
+	if len(printed.Destinations) == 0 {
+		t.Error("no destinations printed, want the fixture's")
 	}
 }
 

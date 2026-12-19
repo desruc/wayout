@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,13 +10,17 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"os/signal"
 	"runtime/debug"
 	"strings"
+	"syscall"
 
+	"github.com/desruc/wayout/internal/collector"
 	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/logging"
 	"github.com/desruc/wayout/internal/snapshot"
+	"github.com/desruc/wayout/internal/store"
 )
 
 var stampedVersion string
@@ -32,7 +37,7 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 	flagSet := flag.NewFlagSet("wayout", flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: wayout [--version]\n       wayout snapshot [--raw] <folder>\n       wayout sanitise <raw-folder> <folder>")
+		_, _ = fmt.Fprintln(stderr, "usage: wayout [--version]\n       wayout run\n       wayout dump\n       wayout snapshot [--raw] <folder>\n       wayout sanitise <raw-folder> <folder>")
 		flagSet.PrintDefaults()
 	}
 	showVersion := flagSet.Bool("version", false, "print the version and exit")
@@ -45,6 +50,10 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 	}
 
 	switch flagSet.Arg(0) {
+	case "run":
+		return runCollector(flagSet.Args()[1:], environ, stderr)
+	case "dump":
+		return runDump(flagSet.Args()[1:], environ, stdout, stderr)
 	case "snapshot":
 		return runSnapshot(flagSet.Args()[1:], environ, stderr)
 	case "sanitise":
@@ -66,6 +75,57 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	flagSet.Usage()
+	return 2
+}
+
+func runCollector(args, environ []string, stderr io.Writer) int {
+	return withCollector("run", args, environ, stderr, func(ctx context.Context, runningCollector *collector.Collector, logger *slog.Logger) int {
+		if err := runningCollector.Run(ctx); err != nil {
+			logger.Error("collecting failed", "error", err)
+			return 1
+		}
+		return 0
+	})
+}
+
+func runDump(args, environ []string, stdout, stderr io.Writer) int {
+	return withCollector("dump", args, environ, stderr, func(ctx context.Context, lookingCollector *collector.Collector, logger *slog.Logger) int {
+		picture, err := lookingCollector.Look(ctx)
+		if err != nil {
+			logger.Error("couldn't read the current picture", "error", err)
+			return 1
+		}
+		encoder := json.NewEncoder(stdout)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(newDump(picture)); err != nil {
+			logger.Error("couldn't write the current picture", "error", err)
+			return 1
+		}
+		return 0
+	})
+}
+
+func withCollector(command string, args, environ []string, stderr io.Writer, use func(context.Context, *collector.Collector, *slog.Logger) int) int {
+	flagSet := flag.NewFlagSet("wayout "+command, flag.ContinueOnError)
+	flagSet.SetOutput(stderr)
+	flagSet.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "usage: wayout "+command)
+	}
+	if err := flagSet.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flagSet.NArg() > 0 {
+		if _, err := fmt.Fprintf(stderr, "unexpected argument %q\n", flagSet.Arg(0)); err != nil {
+			return 1
+		}
+		flagSet.Usage()
+		return 2
+	}
+
 	loadedConfig, err := config.Load(environ)
 	if err != nil {
 		if _, err := fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err); err != nil {
@@ -73,12 +133,28 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-
 	logger := logging.New(stderr, loadedConfig.LogLevel)
 	logOutwardFeatures(logger, loadedConfig)
 
-	flagSet.Usage()
-	return 2
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	database, err := store.Open(ctx, loadedConfig.DataDir)
+	if err != nil {
+		logger.Error("couldn't open the database", "error", err)
+		return 1
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			logger.Error("couldn't close the database", "error", err)
+		}
+	}()
+
+	newCollector, err := collector.New(loadedConfig, database, logger)
+	if err != nil {
+		logger.Error("couldn't start", "error", err)
+		return 1
+	}
+	return use(ctx, newCollector, logger)
 }
 
 func runSnapshot(args, environ []string, stderr io.Writer) int {
