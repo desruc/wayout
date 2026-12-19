@@ -75,6 +75,8 @@ func newHandler(endpoints endpoints) http.Handler {
 	routes.HandleFunc("GET /healthz", endpoints.serveHealth)
 	routes.HandleFunc("GET /api/summary", endpoints.serveSummary)
 	routes.HandleFunc("GET /api/containers", endpoints.serveContainers)
+	routes.HandleFunc("GET /api/containers/{name}/traffic", endpoints.serveTraffic)
+	routes.HandleFunc("GET /api/flows", endpoints.serveFlows)
 	routes.Handle("GET /", servePage(web.Files()))
 	return endpoints.allowOnlyReads(routes)
 }

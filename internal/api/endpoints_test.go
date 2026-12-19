@@ -190,7 +190,7 @@ func TestEndpointsWithARangeAnswerForEachSince(t *testing.T) {
 	database := fixtureStore(t, nil)
 	wantTo := time.Date(2026, 12, 19, 10, 30, 0, 0, time.UTC)
 
-	for _, path := range []string{"/api/containers"} {
+	for _, path := range []string{"/api/containers", "/api/flows", "/api/containers/vpn-1/traffic"} {
 		for since, wantLength := range map[string]time.Duration{"": 24 * time.Hour, "?since=1h": time.Hour, "?since=24h": 24 * time.Hour, "?since=7d": 7 * 24 * time.Hour, "?since=30d": 30 * 24 * time.Hour} {
 			var got struct{ From, To time.Time }
 			getJSON(t, database, true, path+since, &got)
@@ -203,6 +203,95 @@ func TestEndpointsWithARangeAnswerForEachSince(t *testing.T) {
 			if recorder.Code != http.StatusBadRequest || recorder.Body.String() != `{"error":"since must be 1h, 24h, 7d or 30d"}`+"\n" {
 				t.Errorf("GET %s%s = %d %s, want 400 with a JSON error", path, since, recorder.Code, recorder.Body.String())
 			}
+		}
+	}
+}
+
+func TestTrafficAddsUpEachBucketAndKeepsTheTunnelApart(t *testing.T) {
+	database := fixtureStore(t, nil)
+	lastMinute := fixtureNow.Truncate(time.Minute).Add(-time.Minute)
+	for minuteIndex := range 3 {
+		minute := store.Minute{Start: lastMinute.Add(time.Duration(-minuteIndex) * time.Minute), Traffic: []store.Traffic{
+			{ContainerName: "vpn-1", ReceivedBytes: 1000, TransmittedBytes: 100, Tunnel: &store.TunnelTraffic{ReceivedBytes: 900, TransmittedBytes: 90}},
+			{ContainerName: "app-2", ReceivedBytes: 10, TransmittedBytes: 1},
+		}}
+		if err := database.WriteMinute(t.Context(), minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var vpnTraffic, appTraffic containerTraffic
+	getJSON(t, database, true, "/api/containers/vpn-1/traffic", &vpnTraffic)
+	getJSON(t, database, true, "/api/containers/app-2/traffic?since=1h", &appTraffic)
+
+	if len(vpnTraffic.Buckets) != 96 || vpnTraffic.BucketSeconds != 900 {
+		t.Fatalf("24 hours of traffic = %d buckets of %d seconds, want 96 of 900", len(vpnTraffic.Buckets), vpnTraffic.BucketSeconds)
+	}
+	received, transmitted := uint64(3000), uint64(300)
+	wantLastBucket := trafficBucket{Start: time.Date(2026, 12, 19, 10, 15, 0, 0, time.UTC), ReceivedBytes: &received, TransmittedBytes: &transmitted, Tunnel: &tunnelBytes{ReceivedBytes: 2700, TransmittedBytes: 270}}
+	if got := vpnTraffic.Buckets[95]; !reflect.DeepEqual(got, wantLastBucket) {
+		t.Errorf("last bucket = %+v, want %+v", got, wantLastBucket)
+	}
+	if got := vpnTraffic.Buckets[94]; got.ReceivedBytes != nil || got.TransmittedBytes != nil || got.Tunnel != nil {
+		t.Errorf("a bucket with no recorded minute = %+v, want null bytes and no tunnel", got)
+	}
+	if len(appTraffic.Buckets) != 60 || appTraffic.Buckets[59].Tunnel != nil || *appTraffic.Buckets[59].ReceivedBytes != 10 || *appTraffic.Buckets[57].ReceivedBytes != 10 {
+		t.Errorf("app-2's hour = %+v, want 60 one-minute buckets with 10 bytes in each of the last three and no tunnel", appTraffic.Buckets)
+	}
+
+	for _, path := range []string{"/api/containers/(host)/traffic", "/api/containers/app-404/traffic"} {
+		if recorder := serve(database, true, path); recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), `"error"`) {
+			t.Errorf("GET %s = %d %s, want 404 with a JSON error", path, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestFlowsGoFromEachContainerThroughItsRouteToItsDestinations(t *testing.T) {
+	database := fixtureStore(t, nil)
+	busyMinute := store.Minute{Start: fixtureNow.Truncate(time.Minute).Add(-time.Minute)}
+	for addressIndex := range flowDestinationsPerSource + 2 {
+		address := netip.AddrPortFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(addressIndex + 1)}), 443)
+		busyMinute.Destinations = append(busyMinute.Destinations, store.Destination{ContainerName: "app-2", Protocol: conntrack.ProtocolTCP, Address: address, ConnectionCount: 1})
+	}
+	if err := database.WriteMinute(t.Context(), busyMinute); err != nil {
+		t.Fatal(err)
+	}
+
+	var got flows
+	body := getJSON(t, database, true, "/api/flows", &got)
+
+	if strings.Contains(body, aggregate.HostContainerName) {
+		t.Errorf("body = %s, want the host only under \"host\", never as a container named %s", body, aggregate.HostContainerName)
+	}
+	if len(got.Containers) != 19 {
+		t.Errorf("%d container flows, want one for each of the fixture's 19 running containers", len(got.Containers))
+	}
+	if len(got.Host.Destinations) != 7 || got.Host.OtherDestinations != (otherDestinations{}) {
+		t.Errorf("host = %+v, want the fixture's 7 public host destinations and no others", got.Host)
+	}
+	flowsByName := map[string]containerFlow{}
+	for _, flow := range got.Containers {
+		flowsByName[flow.Name] = flow
+	}
+	wantFlows := map[string]containerFlow{
+		"vpn-1": {
+			Name:         "vpn-1",
+			Route:        containerRoute{Kind: "vpn"},
+			Destinations: []destination{{Protocol: conntrack.ProtocolUDP, Destination: netip.MustParseAddrPort("192.0.2.0:1033"), ConnectionMinutes: 2}},
+		},
+		"app-6": {
+			Name:         "app-6",
+			Route:        containerRoute{Kind: "possible_proxy", Proxy: &routeProxy{Container: "vpn-1", Endpoint: fixtureProxyAddress}},
+			Destinations: []destination{{Protocol: conntrack.ProtocolTCP, Destination: fixtureProxyAddress, ConnectionMinutes: 4}},
+		},
+		"app-1": {Name: "app-1", Route: containerRoute{Kind: "host_network"}, Destinations: []destination{}},
+	}
+	if busyFlow := flowsByName["app-2"]; len(busyFlow.Destinations) != flowDestinationsPerSource || busyFlow.OtherDestinations != (otherDestinations{Destinations: 2, ConnectionMinutes: 2}) {
+		t.Errorf("app-2 flow = %+v, want its %d top destinations and the other 2 added up", busyFlow, flowDestinationsPerSource)
+	}
+	for name, want := range wantFlows {
+		if got := flowsByName[name]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s flow =\n%+v\nwant\n%+v", name, got, want)
 		}
 	}
 }
