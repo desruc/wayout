@@ -253,17 +253,23 @@ func TestNewRefusesAHostWithoutAConnectionTable(t *testing.T) {
 }
 
 func TestRunRefusesToStartWhenNoContainersFilesCanBeRead(t *testing.T) {
-	database, _ := openStore(t)
-	collector := testCollector(database, nil)
-	collector.readInventory = func(context.Context) (inventory.Inventory, error) {
-		return inventory.Inventory{UnreadableContainerNames: []string{vpnContainer.Name, proxyClient.Name}}, nil
-	}
+	synctest.Test(t, func(t *testing.T) {
+		database, _ := openStore(t)
+		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+			return aggregate.Sample{Time: time.Now()}, nil
+		}))
+		collector.readInventory = func(context.Context) (inventory.Inventory, error) {
+			return inventory.Inventory{UnreadableContainerNames: []string{vpnContainer.Name, proxyClient.Name}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
 
-	err := collector.Run(t.Context())
+		err := collector.Run(ctx)
 
-	if err == nil || !strings.Contains(err.Error(), "--pid=host") {
-		t.Errorf("Run with no readable container = %v, want an error naming --pid=host", err)
-	}
+		if err == nil || !strings.Contains(err.Error(), "--pid=host") {
+			t.Errorf("Run with no readable container = %v, want an error naming --pid=host", err)
+		}
+	})
 }
 
 type sampleFunc func(inventory.Inventory) (aggregate.Sample, error)
