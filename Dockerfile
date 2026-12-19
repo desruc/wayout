@@ -16,3 +16,4 @@ FROM gcr.io/distroless/static-debian13:latest@sha256:4c2cd1dee442c9a99924a378c7c
 COPY --from=build /out/wayout /wayout
 
 ENTRYPOINT ["/wayout"]
+CMD ["run"]

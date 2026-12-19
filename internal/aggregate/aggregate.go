@@ -2,6 +2,7 @@ package aggregate
 
 import (
 	"cmp"
+	"math"
 	"net/netip"
 	"slices"
 	"strings"
@@ -48,17 +49,11 @@ func (aggregator *Aggregator) Add(sample Sample) {
 }
 
 func (aggregator *Aggregator) TakeCompletedMinutes(now time.Time) []store.Minute {
-	currentMinuteSecond := now.Truncate(time.Minute).Unix()
-	var minutes []store.Minute
-	for minuteSecond, totals := range aggregator.minutes {
-		if minuteSecond >= currentMinuteSecond {
-			continue
-		}
-		minutes = append(minutes, totals.rows(time.Unix(minuteSecond, 0).UTC()))
-		delete(aggregator.minutes, minuteSecond)
-	}
-	slices.SortFunc(minutes, func(a, b store.Minute) int { return a.Start.Compare(b.Start) })
-	return minutes
+	return aggregator.takeMinutesBefore(now.Truncate(time.Minute).Unix())
+}
+
+func (aggregator *Aggregator) TakeAllMinutes() []store.Minute {
+	return aggregator.takeMinutesBefore(math.MaxInt64)
 }
 
 type interfaceKey struct {
@@ -81,6 +76,19 @@ type destinationKey struct {
 type minuteTotals struct {
 	traffic     map[string]*store.Traffic
 	connections map[connectionKey]struct{}
+}
+
+func (aggregator *Aggregator) takeMinutesBefore(cutoffSecond int64) []store.Minute {
+	var minutes []store.Minute
+	for minuteSecond, totals := range aggregator.minutes {
+		if minuteSecond >= cutoffSecond {
+			continue
+		}
+		minutes = append(minutes, totals.rows(time.Unix(minuteSecond, 0).UTC()))
+		delete(aggregator.minutes, minuteSecond)
+	}
+	slices.SortFunc(minutes, func(a, b store.Minute) int { return a.Start.Compare(b.Start) })
+	return minutes
 }
 
 func (aggregator *Aggregator) minute(minuteSecond int64) *minuteTotals {

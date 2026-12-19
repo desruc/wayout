@@ -107,6 +107,56 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 	}
 }
 
+func TestOpenReadOnlyReadsWithoutCreatingOrWriting(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dataDir := "data"
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := OpenReadOnly(t.Context(), dataDir); err == nil {
+		t.Error("OpenReadOnly of a folder without a database succeeded, want an error")
+	}
+	if entries, err := os.ReadDir(dataDir); err != nil || len(entries) != 0 {
+		t.Errorf("folder holds %v after OpenReadOnly (error %v), want it left empty", entries, err)
+	}
+
+	writingStore := openStore(t, dataDir)
+	if _, err := writingStore.database.Exec("INSERT INTO containers (name) VALUES ('app-1')"); err != nil {
+		t.Fatal(err)
+	}
+	readingStore, err := OpenReadOnly(t.Context(), dataDir)
+	if err != nil {
+		t.Fatalf("OpenReadOnly: %v", err)
+	}
+	t.Cleanup(func() { _ = readingStore.Close() })
+
+	if tables := tableNames(t, readingStore); !slices.Contains(tables, "containers") {
+		t.Errorf("tables = %v, want the schema the writing store migrated", tables)
+	}
+	if _, err := readingStore.database.Exec("INSERT INTO containers (name) VALUES ('app-2')"); err == nil {
+		t.Error("insert through the read-only store succeeded, want it refused")
+	}
+}
+
+func TestOpenReadOnlyRefusesAnotherSchemaVersion(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openStore(t, dataDir)
+	if _, err := store.database.Exec("PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := OpenReadOnly(t.Context(), dataDir)
+
+	wantError := "has schema version 99, but this version of Wayout reads version"
+	if err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Errorf("OpenReadOnly error = %v, want it to contain %q", err, wantError)
+	}
+}
+
 func TestEveryConnectionIsConfigured(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	ctx := t.Context()

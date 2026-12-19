@@ -9,14 +9,33 @@ same pull request.
 Wayout can read these files for a process, under `WAYOUT_PROC_ROOT`
 (default `/proc`). Each one describes the network namespace the process is
 in. PID 1 gives the host's namespace, and a container's main process gives
-that container's. Only `wayout snapshot` reads them so far: for PID 1 and for
-the main process of every running container.
+that container's.
 
 - `<pid>/net/nf_conntrack`: the namespace's connection-tracking table, to see
   which connections leave it and where they go. Wayout keeps IPv4 TCP, UDP
   and ICMP entries and skips the rest.
 - `<pid>/net/dev`: byte and packet counters for each network interface in the
   namespace, to measure traffic and spot tunnel interfaces.
+
+When each command reads them:
+
+- `wayout run`, every 10 seconds: `nf_conntrack` for PID 1 and both files
+  for the main process of each running container that has its own network
+  namespace. A container that uses the host's network or shares another
+  container's namespace isn't read separately. Every 60 seconds, when it
+  refreshes the list of containers, it reads `dev` for each of those
+  containers again, for the interface names. At startup it checks that PID
+  1's `nf_conntrack` exists, and refuses to start if it doesn't, because
+  without it Wayout would see no connections at all.
+- `wayout dump`: the same files, once.
+- `wayout snapshot`: both files, for PID 1 and the main process of every
+  running container, once.
+
+A container whose files are gone when Wayout reads them has stopped, and is
+skipped with a warning until the next refresh. If that happens to every
+running container that has its own namespace or shares one when
+`wayout run` or `wayout dump` starts, they refuse to start: Wayout is
+probably not running with `--pid=host`, and would see only the host.
 
 `wayout sanitise <raw-folder> <folder>` reads a raw snapshot that
 `wayout snapshot --raw` wrote: the files listed under "Files written" below,
@@ -33,6 +52,12 @@ needs Docker 25 or later, and it only ever sends `GET` requests.
 | `GET /v1.44/containers/json?all=true` | The ID of every container, running or stopped. |
 | `GET /v1.44/containers/{id}/json` | The container's name, status, main process ID, network mode (such as `bridge`, `host` or `container:<id>`), its IPv4 address on each network, and its proxy environment variables. |
 | `GET /v1.44/networks` | Each network's name, driver, whether it is internal, and its subnets. |
+
+`wayout run` lists the containers and inspects each one every 60 seconds,
+then inspects each running container once more to check that its main
+process didn't change while Wayout read its files. That's one list and
+about two inspects per container a minute. `wayout dump` does the same once.
+Only `wayout snapshot` lists networks.
 
 The daemon sends more than this in each response, including every environment
 variable of every container, which often holds passwords and API keys. Wayout
@@ -133,11 +158,16 @@ route, straight from the server.
 
 ## Exit-IP checks
 
-Nothing runs the exit-IP checker yet. Once it runs, it checks each route
-out of the server, not each container: the server itself, directly, and
-each proxy a container uses, through that proxy, once a probe has got an
-exit IP back through it. A VPN container without a proxy isn't checked, and
-neither is a proxy that needs a password or whose check failed.
+`wayout run` checks each route out of the server, not each container: the
+server itself, directly, and each proxy a container uses, through that
+proxy, once a probe has got an exit IP back through it. A VPN container
+without a proxy isn't checked, and neither is a proxy that needs a password
+or whose check failed. `wayout dump` never runs a check; it shows the latest
+results `wayout run` stored.
+
+Wayout works out the routes again every minute, from the connections it has
+seen in the last 15 minutes, so a proxy whose clients connect only now and
+then stays on the list between their connections.
 
 A check asks the providers in its list one at a time, in random order, and
 stops as soon as more than half of the list agree on an address (two of the
@@ -157,7 +187,11 @@ addresses, when a check finds no majority or fails.
   at a time, with at least a minute between the end of one and the start of
   the next, so a direct check and a proxy check never happen at the same
   moment. A new route is checked as soon as that gap allows, usually within
-  two minutes of appearing.
+  two minutes of appearing. A route that drops off the list and comes back
+  before its next check is due keeps that time, so it isn't checked early.
+  At startup, Wayout picks each route's next check from the last check
+  stored in the database, so restarting Wayout doesn't check any route
+  early either.
 - **How many requests:** two or three per check with the default lists.
 
 With `WAYOUT_EXIT_IP_CHECK=false`, the checker sends nothing at all.
@@ -165,11 +199,15 @@ With `WAYOUT_EXIT_IP_CHECK=false`, the checker sends nothing at all.
 
 ## Probes
 
-Nothing runs the prober yet. Once it runs, it probes only endpoints (an IP
-address and port) that other containers already connect to: a TCP port on a
-VPN container's own Docker address, seen in that container's connection
-table as a connection from another container. It never probes a destination
-outside the server, or an endpoint no container uses.
+Wayout probes only endpoints (an IP address and port) that other containers
+already connect to: a TCP port on a VPN container's own Docker address, seen
+in that container's connection table as a connection from another
+container. It never probes a destination outside the server, or an endpoint
+no container uses.
+
+`wayout run` probes each endpoint that a container has connected to in the
+last 15 minutes, one probe at a time. `wayout dump` probes each endpoint it
+sees in its one reading, so each run of it probes again.
 
 A probe asks the endpoint to fetch the URL of one
 [tunnel provider](#tunnel-providers), picked at random, first as an HTTP
@@ -268,9 +306,8 @@ If writing fails partway, Wayout removes the `proc` and `docker` folders it
 created, so a partial snapshot isn't left behind.
 
 Wayout keeps its database in `WAYOUT_DATA_DIR` (default `/data`), which must
-be a folder that already exists, mounted from the host. No command opens the
-database yet. When it is opened, Wayout writes these files there, all with
-mode `0600`:
+be a folder that already exists, mounted from the host. `wayout run` opens
+it, and Wayout writes these files there, all with mode `0600`:
 
 - `wayout.db`: the SQLite database, created if it doesn't exist.
 - `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
@@ -278,16 +315,33 @@ mode `0600`:
   it is closed cleanly. If Wayout stops without closing it, they stay, and
   SQLite replays the log the next time Wayout opens the database.
 
+`wayout dump` opens the database read-only, and only if `wayout run` has
+already created it. It never changes the database, but if `wayout run`
+isn't running, SQLite creates an empty `wayout.db-wal` and a
+`wayout.db-shm` to read it, and leaves them for `wayout run` to use.
+
 SQLite writes nothing else, not even temporary files: sorts and temporary
 tables are kept in memory, so the database works on a read-only root
 filesystem. Keep the folder on a local disk, because SQLite's write-ahead log
 doesn't work over a network filesystem.
 
-## What is not recorded
+`wayout run` writes to the database once a minute, just after the minute
+ends, and after each exit-IP check. When it's stopped with `SIGTERM` or
+`SIGINT`, it writes the unfinished minute before closing the database, so
+if Wayout starts again within the same minute, a connection open across the
+restart counts twice in that minute. At
+startup and then once a day, it deletes everything older than
+`WAYOUT_RETENTION` (default 30 days). `wayout dump` only reads the latest
+exit-IP checks.
 
-Wayout doesn't record anything yet. Once it records connections, it will
-read the connection table of the host (PID 1) and of each container's
-network namespace, and keep only these:
+`wayout dump` prints what it read to standard output as JSON, including
+container, proxy, destination and exit IP addresses. Its logs leave
+addresses out, as `wayout run`'s do.
+
+## What is recorded, and what is not
+
+`wayout run` reads the connection table of the host (PID 1) and of each
+container's network namespace, and keeps only these:
 
 - For an ordinary container, the connections it starts from its own
   addresses, from its namespace's table. A namespace that isn't tracking
@@ -320,7 +374,7 @@ out of a tunnel and passes it on, such as a WireGuard server's, tracks that
 traffic in its own namespace, and the host would see it under the
 container's address.
 
-Of the connections it keeps, Wayout will store one row per container,
+Of the connections it keeps, Wayout stores one row per container,
 minute and destination: the destination's address, port and protocol, and
 how many connections to it were open during that minute. A connection open
 for an hour counts once in each of its 60 minutes. Source addresses and
@@ -330,10 +384,19 @@ stored as that container's connection to the VPN container's address and
 port. The host's connections are stored under the name `(host)`, which
 Docker doesn't allow as a container name.
 
-For traffic, Wayout will store the bytes each container's network namespace
+For traffic, Wayout stores the bytes each container's network namespace
 received and sent in each minute, from the counters of its interfaces
 other than `lo`. Bytes through `tun*` and `wg*` interfaces are stored
 separately, as the tunnel's volume, without anything about what went
 through it. The host's own traffic isn't stored. A container that shares
 another container's namespace has no rows of its own, because its
 connections and traffic are the other container's.
+
+For routes, Wayout stores each running container's route every minute:
+direct, VPN, proxy or possible proxy with the proxy's address and port, or
+the name of the container whose namespace it shares. The route comes from
+the connections seen in the last 15 minutes.
+
+For each exit-IP check, Wayout stores when it ran, whether it was direct or
+through a proxy (with the proxy's address and port), and the exit IP it
+found, if any.

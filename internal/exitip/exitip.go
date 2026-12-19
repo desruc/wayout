@@ -45,6 +45,10 @@ func ProxyRoute(protocol probe.Protocol, endpoint netip.AddrPort) (Route, error)
 	return Route{proxyProtocol: protocol, proxyEndpoint: endpoint}, nil
 }
 
+func (route Route) ProxyEndpoint() netip.AddrPort {
+	return route.proxyEndpoint
+}
+
 type Outcome int
 
 const (
@@ -81,7 +85,7 @@ func NewChecker(settings config.Config, logger *slog.Logger) (*Checker, error) {
 	}, nil
 }
 
-func (checker *Checker) Run(ctx context.Context, listRoutes func() []Route, recordResult func(Result)) {
+func (checker *Checker) Run(ctx context.Context, lastCheckTimesByProxyEndpoint map[netip.AddrPort]time.Time, listRoutes func() []Route, recordResult func(Result)) {
 	if !checker.enabled {
 		return
 	}
@@ -91,18 +95,22 @@ func (checker *Checker) Run(ctx context.Context, listRoutes func() []Route, reco
 	for {
 		now := time.Now()
 		currentRoutes := listRoutes()
-		for route := range dueTimes {
-			if !slices.Contains(currentRoutes, route) {
+		for route, dueTime := range dueTimes {
+			if !slices.Contains(currentRoutes, route) && !dueTime.After(now) {
 				delete(dueTimes, route)
 			}
 		}
 		for _, route := range currentRoutes {
 			if _, known := dueTimes[route]; !known {
-				dueTimes[route] = now
+				dueTime := lastCheckTimesByProxyEndpoint[route.proxyEndpoint].Add(randomInterval(route))
+				if dueTime.Before(now) {
+					dueTime = now
+				}
+				dueTimes[route] = dueTime
 			}
 		}
 
-		nextRoute, nextStart, found := earliestDue(dueTimes)
+		nextRoute, nextStart, found := earliestDue(dueTimes, currentRoutes)
 		if earliestNextStart.After(nextStart) {
 			nextStart = earliestNextStart
 		}
@@ -132,12 +140,12 @@ func (checker *Checker) Run(ctx context.Context, listRoutes func() []Route, reco
 	}
 }
 
-func earliestDue(dueTimes map[Route]time.Time) (Route, time.Time, bool) {
+func earliestDue(dueTimes map[Route]time.Time, currentRoutes []Route) (Route, time.Time, bool) {
 	var earliestRoute Route
 	var earliestTime time.Time
 	found := false
-	for route, dueTime := range dueTimes {
-		if !found || dueTime.Before(earliestTime) {
+	for _, route := range currentRoutes {
+		if dueTime := dueTimes[route]; !found || dueTime.Before(earliestTime) {
 			earliestRoute, earliestTime, found = route, dueTime, true
 		}
 	}

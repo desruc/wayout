@@ -3,8 +3,6 @@ package routes
 import (
 	"context"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
 	"reflect"
@@ -12,12 +10,12 @@ import (
 	"testing"
 
 	"github.com/desruc/wayout/internal/attribution"
-	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/exitip"
 	"github.com/desruc/wayout/internal/inventory"
 	"github.com/desruc/wayout/internal/probe"
+	"github.com/desruc/wayout/internal/snapshot/snapshottest"
 )
 
 const fixtureFolder = "../../testdata/snapshots/server-1"
@@ -340,17 +338,7 @@ func findRoute(t *testing.T, routes []Route, containerName string) Route {
 
 func fixtureInventory(t *testing.T) inventory.Inventory {
 	t.Helper()
-	dockerRoutes := http.NewServeMux()
-	dockerRoutes.HandleFunc("GET /v1.44/containers/json", func(writer http.ResponseWriter, request *http.Request) {
-		http.ServeFile(writer, request, filepath.Join(fixtureFolder, "docker", "containers.json"))
-	})
-	dockerRoutes.HandleFunc("GET /v1.44/containers/{id}/json", func(writer http.ResponseWriter, request *http.Request) {
-		http.ServeFile(writer, request, filepath.Join(fixtureFolder, "docker", "containers", filepath.Base(request.PathValue("id"))+".json"))
-	})
-	server := httptest.NewServer(dockerRoutes)
-	t.Cleanup(server.Close)
-
-	dockerClient := docker.NewClient(config.DockerEndpoint{Network: "tcp", Address: server.Listener.Addr().String()})
+	dockerClient := docker.NewClient(snapshottest.ServeDocker(t, fixtureFolder))
 	fixture, err := inventory.Read(context.Background(), dockerClient, filepath.Join(fixtureFolder, "proc"), discardLogger)
 	if err != nil {
 		t.Fatalf("inventory.Read: %v", err)
