@@ -46,6 +46,30 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	return &Store{database: database, databasePath: databasePath}, nil
 }
 
+func OpenReadOnly(ctx context.Context, dataDir string) (*Store, error) {
+	databasePath := filepath.Join(dataDir, databaseFileName)
+	parameters := url.Values{
+		"mode":          {"ro"},
+		"_busy_timeout": {"5000"},
+		"_pragma":       {"temp_store(MEMORY)"},
+	}
+	databaseURI := url.URL{Scheme: "file", Path: databasePath, RawQuery: parameters.Encode()}
+	database, err := sql.Open("sqlite", databaseURI.String())
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", databasePath, err)
+	}
+	database.SetMaxOpenConns(1)
+
+	var schemaVersion int
+	if err := database.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
+		return nil, errors.Join(fmt.Errorf("open database %s read-only, which wayout run creates: %w", databasePath, err), database.Close())
+	}
+	if schemaVersion != len(migrations) {
+		return nil, errors.Join(fmt.Errorf("database %s has schema version %d, but this version of Wayout reads version %d; run the same version as wayout run", databasePath, schemaVersion, len(migrations)), database.Close())
+	}
+	return &Store{database: database, databasePath: databasePath}, nil
+}
+
 func (store *Store) Close() error {
 	return store.database.Close()
 }

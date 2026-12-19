@@ -303,15 +303,19 @@ If writing fails partway, Wayout removes the `proc` and `docker` folders it
 created, so a partial snapshot isn't left behind.
 
 Wayout keeps its database in `WAYOUT_DATA_DIR` (default `/data`), which must
-be a folder that already exists, mounted from the host. `wayout run` and
-`wayout dump` open it, and Wayout writes these files there, all with mode
-`0600`:
+be a folder that already exists, mounted from the host. `wayout run` opens
+it, and Wayout writes these files there, all with mode `0600`:
 
 - `wayout.db`: the SQLite database, created if it doesn't exist.
 - `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
   index. They exist while the database is open, and SQLite removes them when
   it is closed cleanly. If Wayout stops without closing it, they stay, and
   SQLite replays the log the next time Wayout opens the database.
+
+`wayout dump` opens the database read-only, and only if `wayout run` has
+already created it. It never changes the database, but if `wayout run`
+isn't running, SQLite creates an empty `wayout.db-wal` and a
+`wayout.db-shm` to read it, and leaves them for `wayout run` to use.
 
 SQLite writes nothing else, not even temporary files: sorts and temporary
 tables are kept in memory, so the database works on a read-only root
@@ -325,7 +329,7 @@ if Wayout starts again within the same minute, a connection open across the
 restart counts twice in that minute. At
 startup and then once a day, it deletes everything older than
 `WAYOUT_RETENTION` (default 30 days). `wayout dump` only reads the latest
-exit-IP checks, though it creates an empty database if there is none.
+exit-IP checks.
 
 `wayout dump` prints what it read to standard output as JSON, including
 container, proxy, destination and exit IP addresses. Its logs leave

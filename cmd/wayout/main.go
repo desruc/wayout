@@ -80,7 +80,7 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 }
 
 func runCollector(args, environ []string, stderr io.Writer) int {
-	return withCollector("run", args, environ, stderr, func(ctx context.Context, runningCollector *collector.Collector, logger *slog.Logger) int {
+	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, runningCollector *collector.Collector, logger *slog.Logger) int {
 		if err := runningCollector.Run(ctx); err != nil {
 			logger.Error("collecting failed", "error", err)
 			return 1
@@ -90,7 +90,7 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 }
 
 func runDump(args, environ []string, stdout, stderr io.Writer) int {
-	return withCollector("dump", args, environ, stderr, func(ctx context.Context, lookingCollector *collector.Collector, logger *slog.Logger) int {
+	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, lookingCollector *collector.Collector, logger *slog.Logger) int {
 		picture, err := lookingCollector.Look(ctx)
 		if err != nil {
 			logger.Error("couldn't read the current picture", "error", err)
@@ -106,7 +106,7 @@ func runDump(args, environ []string, stdout, stderr io.Writer) int {
 	})
 }
 
-func withCollector(command string, args, environ []string, stderr io.Writer, use func(context.Context, *collector.Collector, *slog.Logger) int) int {
+func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, *collector.Collector, *slog.Logger) int) int {
 	flagSet := flag.NewFlagSet("wayout "+command, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
@@ -138,7 +138,7 @@ func withCollector(command string, args, environ []string, stderr io.Writer, use
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	database, err := store.Open(ctx, loadedConfig.DataDir)
+	database, err := openStore(ctx, loadedConfig.DataDir)
 	if err != nil {
 		logger.Error("couldn't open the database", "error", err)
 		return 1

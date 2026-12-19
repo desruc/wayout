@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/desruc/wayout/internal/snapshot/snapshottest"
+	"github.com/desruc/wayout/internal/store"
 )
 
 const fixtureFolder = "../../testdata/snapshots/server-1"
@@ -93,8 +94,16 @@ func TestRunLogsOutwardFeaturesBeforeStarting(t *testing.T) {
 func TestDumpPrintsTheFixtureAsJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	dockerEndpoint := snapshottest.ServeDocker(t, fixtureFolder)
+	dataDir := t.TempDir()
+	database, err := store.Open(t.Context(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
 	environ := []string{
-		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_DATA_DIR=" + dataDir,
 		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
 		"DOCKER_HOST=tcp://" + dockerEndpoint.Address,
 		"WAYOUT_PROXY_PROBE=false",
