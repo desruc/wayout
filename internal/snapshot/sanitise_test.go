@@ -17,6 +17,7 @@ import (
 
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/docker"
+	"github.com/desruc/wayout/internal/ipclass"
 	"github.com/desruc/wayout/internal/netdev"
 	"github.com/desruc/wayout/internal/procfs"
 )
@@ -29,7 +30,7 @@ func TestSanitiseLeavesNoPublicAddressOutsideTheStandInRanges(t *testing.T) {
 
 		for path, fileContents := range files {
 			for _, address := range addressesIn(fileContents) {
-				if isPublic(address) && !isStandIn(address) {
+				if ipclass.IsPublic(address) && !isStandIn(address) {
 					t.Fatalf("seed %d: %s holds the public address %s, want only stand-ins", seed, path, address)
 				}
 			}
@@ -98,7 +99,7 @@ func TestSanitiseMapsEachValueTheSameWayEverywhere(t *testing.T) {
 		}
 
 		for rawAddress, sanitisedAddress := range addresses.forward {
-			if isPublic(rawAddress) && !isStandIn(sanitisedAddress) || !isPublic(rawAddress) && sanitisedAddress != rawAddress {
+			if ipclass.IsPublic(rawAddress) && !isStandIn(sanitisedAddress) || !ipclass.IsPublic(rawAddress) && sanitisedAddress != rawAddress {
 				t.Fatalf("seed %d: %s mapped to %s, want public addresses mapped to stand-ins and others kept", seed, rawAddress, sanitisedAddress)
 			}
 		}

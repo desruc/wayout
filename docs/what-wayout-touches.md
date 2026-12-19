@@ -281,4 +281,37 @@ doesn't work over a network filesystem.
 
 ## What is not recorded
 
-Wayout doesn't record anything yet.
+Wayout doesn't record anything yet. Once it records connections, it will
+read the connection table of the host (PID 1) and of each container's
+network namespace, and keep only these:
+
+- For an ordinary container, the connections it starts from its own
+  addresses, from its namespace's table. A namespace that isn't tracking
+  connections has an empty table, which is the case for containers on
+  Docker's default bridge network. For those, the connections come from the
+  host's table instead, where the host sees them under the container's
+  address. Connections into a container, such as a LAN client opening its
+  web interface, aren't kept.
+- For a VPN container (one with a `tun*` or `wg*` interface in its
+  namespace), the connections it starts from its own Docker address outside
+  the tunnel, including the tunnel's own connection to the VPN server, and
+  connections into it from other containers, such as a container using its
+  proxy.
+- For the host, the connections to public addresses that the host neither
+  NATs nor forwards to a container. A container that uses the host's network
+  counts as the host. Wayout doesn't know the host's own addresses yet, so
+  it can't tell the host's connections to private addresses apart from
+  connections into the host, and keeps neither. On a host with a public
+  address, such as a VPS, that also means connections from the internet into
+  a service running on the host itself are kept, as if the host had started
+  them, with the visitor's address.
+
+Nothing that goes through a tunnel is kept, in either direction: not the
+addresses a VPN container, or a container sharing its namespace, connects
+to through the tunnel, and not the peers that connect in through it, such as
+through a forwarded port. A connection the namespace rewrites onto the
+tunnel's address is dropped too. The host's table is used for a container
+only when the container's own table is empty: a container that takes traffic
+out of a tunnel and passes it on, such as a WireGuard server's, tracks that
+traffic in its own namespace, and the host would see it under the
+container's address.
