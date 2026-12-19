@@ -1,7 +1,7 @@
 # What Wayout touches
 
-Everything Wayout reads, calls, sends or writes outside its own process is
-listed here. Every change that adds something to this list updates this page in the
+Everything Wayout reads, calls, sends, serves or writes outside its own
+process is listed here. Every change that adds something to this list updates this page in the
 same pull request.
 
 ## Files read
@@ -82,6 +82,34 @@ filesystem, and attaching to a running container's input over a websocket
 container started with `-it`. Wayout sends none of these. This is read from
 the proxy's configuration and the Docker API reference, and hasn't been tested
 against a running proxy yet.
+
+## Listening port
+
+`wayout run` serves HTTP on `WAYOUT_LISTEN`, which defaults to `:3020`:
+port 3020 on every address of the server, since Wayout runs with
+`--net=host`. To serve on one address only, set it to that address and
+port, such as `127.0.0.1:3020` for a reverse proxy on the same server. No
+other command listens. If the port is taken, `wayout run` exits with an
+error before it starts collecting.
+
+There's no login. Anyone who can reach the port can read everything served
+here, so keep it on your LAN, and put a reverse proxy that adds a login in
+front of it before you expose it any further.
+
+| Path | What it answers |
+| --- | --- |
+| `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
+
+Every other path answers `404`. Only `GET` and `HEAD` are answered; any
+other method gets `405`, so nothing can be changed through the port.
+Wayout doesn't log requests or the addresses they come from.
+
+A client has 5 seconds to send a request's headers, and a connection left
+idle is closed after 60 seconds. When `wayout run` is stopped with
+`SIGTERM` or `SIGINT`, it stops accepting connections and gives requests
+already running up to 5 seconds to finish before closing them, while the
+collector writes the unfinished minute. Both finish within Docker's default
+10-second stop timeout.
 
 ## Outbound requests
 

@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net"
+	"net/http"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/desruc/wayout/internal/snapshot/snapshottest"
 	"github.com/desruc/wayout/internal/store"
@@ -88,6 +93,62 @@ func TestRunLogsOutwardFeaturesBeforeStarting(t *testing.T) {
 		if !bytes.Contains(stderr.Bytes(), []byte(want)) {
 			t.Errorf("stderr = %q, want it to contain %q", stderr.String(), want)
 		}
+	}
+}
+
+func TestRunServesHealthUntilTerminated(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	listenAddress := freeAddress(t)
+	environ := []string{
+		"WAYOUT_LISTEN=" + listenAddress,
+		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+		"DOCKER_HOST=tcp://" + snapshottest.ServeDocker(t, fixtureFolder).Address,
+		"WAYOUT_PROXY_PROBE=false",
+		"WAYOUT_EXIT_IP_CHECK=false",
+	}
+	exited := make(chan int, 1)
+	go func() { exited <- run([]string{"run"}, environ, "v1.2.3", &stdout, &stderr) }()
+
+	waitForHealth(t, "http://"+listenAddress+"/healthz", exited)
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if exitCode := <-exited; exitCode != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr: %s", exitCode, stderr.String())
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("serving the page and API")) {
+		t.Errorf("stderr = %q, want it to say it served", stderr.String())
+	}
+}
+
+func TestRunStopsWhenItCantListen(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	takenListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = takenListener.Close() })
+	environ := []string{
+		"WAYOUT_LISTEN=" + takenListener.Addr().String(),
+		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+		"DOCKER_HOST=tcp://" + snapshottest.ServeDocker(t, fixtureFolder).Address,
+		"WAYOUT_PROXY_PROBE=false",
+		"WAYOUT_EXIT_IP_CHECK=false",
+	}
+
+	exitCode := run([]string{"run"}, environ, "v1.2.3", &stdout, &stderr)
+
+	if exitCode != 1 {
+		t.Errorf("exit code = %d, want 1", exitCode)
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("set WAYOUT_LISTEN to a free port")) {
+		t.Errorf("stderr = %q, want it to say to set WAYOUT_LISTEN", stderr.String())
+	}
+	if bytes.Contains(stderr.Bytes(), []byte("started collecting")) {
+		t.Errorf("stderr = %q, want it to stop before collecting", stderr.String())
 	}
 }
 
@@ -177,4 +238,38 @@ func TestRunSnapshotAndSanitiseRejectInvalidArguments(t *testing.T) {
 			}
 		})
 	}
+}
+
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return address
+}
+
+func waitForHealth(t *testing.T, healthURL string, exited <-chan int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case exitCode := <-exited:
+			t.Fatalf("wayout run exited with %d before serving", exitCode)
+		default:
+		}
+		response, err := http.Get(healthURL)
+		if err == nil {
+			_ = response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("%s didn't answer within 10 seconds", healthURL)
 }

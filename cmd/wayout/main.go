@@ -13,8 +13,10 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 
+	"github.com/desruc/wayout/internal/api"
 	"github.com/desruc/wayout/internal/collector"
 	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/docker"
@@ -80,17 +82,42 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 }
 
 func runCollector(args, environ []string, stderr io.Writer) int {
-	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, runningCollector *collector.Collector, logger *slog.Logger) int {
-		if err := runningCollector.Run(ctx); err != nil {
-			logger.Error("collecting failed", "error", err)
+	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, loadedConfig config.Config, runningCollector *collector.Collector, logger *slog.Logger) int {
+		server, err := api.Listen(loadedConfig.Listen, logger)
+		if err != nil {
+			logger.Error("couldn't start", "error", err)
 			return 1
 		}
-		return 0
+
+		runContext, stopRunning := context.WithCancel(ctx)
+		defer stopRunning()
+		var collectErr, serveErr error
+		var workers sync.WaitGroup
+		workers.Go(func() {
+			defer stopRunning()
+			collectErr = runningCollector.Run(runContext)
+		})
+		workers.Go(func() {
+			defer stopRunning()
+			serveErr = server.Serve(runContext)
+		})
+		workers.Wait()
+
+		exitCode := 0
+		if collectErr != nil {
+			logger.Error("collecting failed", "error", collectErr)
+			exitCode = 1
+		}
+		if serveErr != nil {
+			logger.Error("serving failed", "error", serveErr)
+			exitCode = 1
+		}
+		return exitCode
 	})
 }
 
 func runDump(args, environ []string, stdout, stderr io.Writer) int {
-	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, lookingCollector *collector.Collector, logger *slog.Logger) int {
+	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, _ config.Config, lookingCollector *collector.Collector, logger *slog.Logger) int {
 		picture, err := lookingCollector.Look(ctx)
 		if err != nil {
 			logger.Error("couldn't read the current picture", "error", err)
@@ -106,7 +133,7 @@ func runDump(args, environ []string, stdout, stderr io.Writer) int {
 	})
 }
 
-func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, *collector.Collector, *slog.Logger) int) int {
+func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, config.Config, *collector.Collector, *slog.Logger) int) int {
 	flagSet := flag.NewFlagSet("wayout "+command, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
@@ -154,7 +181,7 @@ func withCollector(command string, openStore func(context.Context, string) (*sto
 		logger.Error("couldn't start", "error", err)
 		return 1
 	}
-	return use(ctx, newCollector, logger)
+	return use(ctx, loadedConfig, newCollector, logger)
 }
 
 func runSnapshot(args, environ []string, stderr io.Writer) int {
