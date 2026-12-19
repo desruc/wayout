@@ -10,7 +10,7 @@ import (
 
 var (
 	htmlInsertion = regexp.MustCompile(`\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser`)
-	remoteURL     = regexp.MustCompile(`(?i)(https?:)?//[a-z0-9.-]+\.[a-z]{2,}`)
+	remoteURL     = regexp.MustCompile(`(?i)([a-z]+:)?//[a-z0-9[][^\s"'()]*`)
 	pageReference = regexp.MustCompile(`(?:href|src)="([^"]+)"|from "\./([^"]+)"`)
 )
 
