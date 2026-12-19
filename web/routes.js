@@ -27,10 +27,10 @@ function routeItem(route, now) {
   const title = element("h2", "route-title");
   if (route.kind === "direct") {
     title.append(element("span", "route-kind", "Direct"));
-    title.append(element("span", "route-name", "This server"));
+    title.append(" ", element("span", "route-name", "This server"));
   } else {
     title.append(element("span", "route-kind", "VPN"));
-    title.append(element("span", "route-name", route.container));
+    title.append(" ", element("span", "route-name", route.container));
   }
   heading.append(title, element("span", "status", statusLabels[route.status] ?? route.status));
   item.append(heading);
