@@ -29,9 +29,10 @@ docker run -d --name wayout --restart unless-stopped \
 - `--pid=host` lets Wayout read each container's connection table and
   interface counters under `/proc`. Without it, Wayout refuses to start.
 - `--net=host` lets it reach a proxy on any Docker network to probe it.
-- It runs as root, the image's default user, because the Docker socket is
-  normally open only to root. `--cap-drop=ALL` takes away every capability
-  root would have, and Wayout needs none of them.
+- It runs as root, the image's default user, because the kernel lets only
+  root read a connection table, and the Docker socket is normally open only
+  to root and the `docker` group. `--cap-drop=ALL` takes away every
+  capability root would have, and Wayout needs none of them.
 - `--read-only` makes the root filesystem read-only. Wayout writes only to
   `/data`.
 - The Docker socket is how Wayout lists and inspects containers. It sends
