@@ -315,3 +315,21 @@ only when the container's own table is empty: a container that takes traffic
 out of a tunnel and passes it on, such as a WireGuard server's, tracks that
 traffic in its own namespace, and the host would see it under the
 container's address.
+
+Of the connections it keeps, Wayout will store one row per container,
+minute and destination: the destination's address, port and protocol, and
+how many connections to it were open during that minute. A connection open
+for an hour counts once in each of its 60 minutes. Source addresses and
+ports aren't stored, and neither are bytes per destination. A connection
+from a container into a VPN container, such as one using its proxy, is
+stored as that container's connection to the VPN container's address and
+port. The host's connections are stored under the name `(host)`, which
+Docker doesn't allow as a container name.
+
+For traffic, Wayout will store the bytes each container's network namespace
+received and sent in each minute, from the counters of its interfaces
+other than `lo`. Bytes through `tun*` and `wg*` interfaces are stored
+separately, as the tunnel's volume, without anything about what went
+through it. The host's own traffic isn't stored. A container that shares
+another container's namespace has no rows of its own, because its
+connections and traffic are the other container's.
