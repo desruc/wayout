@@ -184,9 +184,11 @@ addresses, when a check finds no majority or fails.
   at a time, with at least a minute between the end of one and the start of
   the next, so a direct check and a proxy check never happen at the same
   moment. A new route is checked as soon as that gap allows, usually within
-  two minutes of appearing, so the direct route is checked soon after each
-  start. A route that drops off the list and comes back before its next
-  check is due keeps that time, so it isn't checked early.
+  two minutes of appearing. A route that drops off the list and comes back
+  before its next check is due keeps that time, so it isn't checked early.
+  At startup, Wayout picks each route's next check from the last check
+  stored in the database, so restarting Wayout doesn't check any route
+  early either.
 - **How many requests:** two or three per check with the default lists.
 
 With `WAYOUT_EXIT_IP_CHECK=false`, the checker sends nothing at all.

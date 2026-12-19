@@ -85,7 +85,7 @@ func NewChecker(settings config.Config, logger *slog.Logger) (*Checker, error) {
 	}, nil
 }
 
-func (checker *Checker) Run(ctx context.Context, listRoutes func() []Route, recordResult func(Result)) {
+func (checker *Checker) Run(ctx context.Context, lastCheckTimesByProxyEndpoint map[netip.AddrPort]time.Time, listRoutes func() []Route, recordResult func(Result)) {
 	if !checker.enabled {
 		return
 	}
@@ -102,7 +102,11 @@ func (checker *Checker) Run(ctx context.Context, listRoutes func() []Route, reco
 		}
 		for _, route := range currentRoutes {
 			if _, known := dueTimes[route]; !known {
-				dueTimes[route] = now
+				dueTime := lastCheckTimesByProxyEndpoint[route.proxyEndpoint].Add(randomInterval(route))
+				if dueTime.Before(now) {
+					dueTime = now
+				}
+				dueTimes[route] = dueTime
 			}
 		}
 

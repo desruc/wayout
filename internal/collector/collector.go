@@ -40,7 +40,7 @@ type Collector struct {
 	readInventory   func(context.Context) (inventory.Inventory, error)
 	sampler         Sampler
 	prober          prober
-	runExitIPChecks func(ctx context.Context, listRoutes func() []exitip.Route, recordResult func(exitip.Result))
+	runExitIPChecks func(ctx context.Context, lastCheckTimesByProxyEndpoint map[netip.AddrPort]time.Time, listRoutes func() []exitip.Route, recordResult func(exitip.Result))
 }
 
 type Picture struct {
@@ -130,6 +130,14 @@ func (collection *collection) run(ctx context.Context) error {
 	if err := collection.refreshInventory(ctx); err != nil {
 		return err
 	}
+	lastExitIPChecks, err := collection.store.LatestExitIPChecks(ctx)
+	if err != nil {
+		return err
+	}
+	lastExitIPCheckTimes := map[netip.AddrPort]time.Time{}
+	for _, check := range lastExitIPChecks {
+		lastExitIPCheckTimes[check.ProxyAddress] = check.CheckedAt
+	}
 	collection.logger.Info("started collecting", "containers", len(collection.inventory.Containers))
 	collection.publishExitIPRoutes(collection.classify())
 
@@ -137,7 +145,7 @@ func (collection *collection) run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	workers.Go(func() { collection.probeRequestedEndpoints(ctx) })
 	workers.Go(func() {
-		collection.runExitIPChecks(ctx, collection.listExitIPRoutes, func(result exitip.Result) { collection.recordExitIPCheck(writeContext, result) })
+		collection.runExitIPChecks(ctx, lastExitIPCheckTimes, collection.listExitIPRoutes, func(result exitip.Result) { collection.recordExitIPCheck(writeContext, result) })
 	})
 	workers.Go(func() { collection.deleteExpiredHistoryDaily(ctx) })
 

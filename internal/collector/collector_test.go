@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -143,7 +144,7 @@ func TestIdleProxyClientKeepsItsRouteForExitIPChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		collector.runExitIPChecks = func(ctx context.Context, listRoutes func() []exitip.Route, _ func(exitip.Result)) {
+		collector.runExitIPChecks = func(ctx context.Context, _ map[netip.AddrPort]time.Time, listRoutes func() []exitip.Route, _ func(exitip.Result)) {
 			for {
 				listedTimes = append(listedTimes, time.Now())
 				listedProxyRoute = append(listedProxyRoute, slices.Contains(listRoutes(), wantProxyRoute))
@@ -169,6 +170,33 @@ func TestIdleProxyClientKeepsItsRouteForExitIPChecks(t *testing.T) {
 			case idleFor > routeWindow+time.Minute && listedProxyRoute[index]:
 				t.Errorf("proxy route was still listed %v after its client's last connection, want it dropped after %v", idleFor, routeWindow)
 			}
+		}
+	})
+}
+
+func TestRunResumesExitIPChecksFromTheStoredOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database, _ := openStore(t)
+		lastDirectCheckTime := time.Now().Add(-10 * time.Minute).UTC()
+		if err := database.WriteExitIPCheck(t.Context(), store.ExitIPCheck{CheckedAt: lastDirectCheckTime}); err != nil {
+			t.Fatal(err)
+		}
+		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+			return aggregate.Sample{Time: time.Now()}, nil
+		}))
+		var gotLastCheckTimes map[netip.AddrPort]time.Time
+		collector.runExitIPChecks = func(_ context.Context, lastCheckTimes map[netip.AddrPort]time.Time, _ func() []exitip.Route, _ func(exitip.Result)) {
+			gotLastCheckTimes = lastCheckTimes
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		if err := collector.Run(ctx); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+
+		if want := map[netip.AddrPort]time.Time{exitip.DirectRoute().ProxyEndpoint(): lastDirectCheckTime}; !maps.Equal(gotLastCheckTimes, want) {
+			t.Errorf("exit-IP checker got last check times %v, want %v", gotLastCheckTimes, want)
 		}
 	})
 }
@@ -249,7 +277,7 @@ func testCollector(database *store.Store, sampler Sampler) *Collector {
 		},
 		sampler:         sampler,
 		prober:          proxyProber{},
-		runExitIPChecks: func(context.Context, func() []exitip.Route, func(exitip.Result)) {},
+		runExitIPChecks: func(context.Context, map[netip.AddrPort]time.Time, func() []exitip.Route, func(exitip.Result)) {},
 	}
 }
 

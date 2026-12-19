@@ -183,7 +183,7 @@ func TestRunChecksEachRouteAtRandomTimesOneAtATime(t *testing.T) {
 		defer cancel()
 
 		var results []Result
-		checker.Run(ctx, func() []Route { return routes }, func(result Result) { results = append(results, result) })
+		checker.Run(ctx, nil, func() []Route { return routes }, func(result Result) { results = append(results, result) })
 
 		longestCheck := 2 * askDuration
 		longestWaitForOthers := time.Duration(len(routes)-1) * (gapBetweenChecks + longestCheck)
@@ -235,7 +235,7 @@ func TestRunPicksEachIntervalAtRandom(t *testing.T) {
 			defer cancel()
 
 			var checkTimes []time.Time
-			checker.Run(ctx, func() []Route { return []Route{test.route} }, func(result Result) { checkTimes = append(checkTimes, result.CheckedAt) })
+			checker.Run(ctx, nil, func() []Route { return []Route{test.route} }, func(result Result) { checkTimes = append(checkTimes, result.CheckedAt) })
 
 			intervals := map[time.Duration]bool{}
 			for index := 1; index < len(checkTimes); index++ {
@@ -270,7 +270,7 @@ func TestRunFollowsTheRouteList(t *testing.T) {
 		defer cancel()
 
 		var results []Result
-		checker.Run(ctx,
+		checker.Run(ctx, nil,
 			func() []Route {
 				routesMutex.Lock()
 				defer routesMutex.Unlock()
@@ -317,7 +317,7 @@ func TestRunKeepsTheNextCheckOfARouteThatLeavesAndReturns(t *testing.T) {
 		defer cancel()
 
 		var results []Result
-		checker.Run(ctx,
+		checker.Run(ctx, nil,
 			func() []Route {
 				routesMutex.Lock()
 				defer routesMutex.Unlock()
@@ -338,6 +338,31 @@ func TestRunKeepsTheNextCheckOfARouteThatLeavesAndReturns(t *testing.T) {
 	})
 }
 
+func TestRunWaitsOutTheIntervalSinceEachRoutesLastCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		checker := newTestChecker(t, testConfig())
+		checker.askProvider = func(context.Context, Route, *url.URL) netip.Addr { return exitIP }
+		start := time.Now()
+		lastCheckTimes := map[netip.AddrPort]time.Time{
+			DirectRoute().ProxyEndpoint(): start.Add(-5 * time.Minute),
+			proxyRouteA.ProxyEndpoint():   start.Add(-20 * time.Minute),
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		defer cancel()
+
+		var results []Result
+		checker.Run(ctx, lastCheckTimes, func() []Route { return []Route{DirectRoute(), proxyRouteA} }, func(result Result) { results = append(results, result) })
+
+		directChecks := checkTimesFor(results, DirectRoute())
+		if len(directChecks) == 0 || directChecks[0].Sub(start) < directIntervalShortest-5*time.Minute {
+			t.Errorf("direct route checked %v after Run started, want its first check at least %v after its last one", directChecks, directIntervalShortest)
+		}
+		if proxyChecks := checkTimesFor(results, proxyRouteA); len(proxyChecks) == 0 || proxyChecks[0] != start {
+			t.Errorf("proxy route checked at %v, want it checked as soon as Run started, since its last check was longer ago than its interval", proxyChecks)
+		}
+	})
+}
+
 func TestRunOffSwitchChecksNothing(t *testing.T) {
 	checker, err := NewChecker(config.Config{ExitIPCheck: false}, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -351,7 +376,7 @@ func TestRunOffSwitchChecksNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
-		checker.Run(ctx,
+		checker.Run(ctx, nil,
 			func() []Route {
 				t.Error("Run listed routes with checks off")
 				return []Route{DirectRoute()}
