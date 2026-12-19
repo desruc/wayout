@@ -13,7 +13,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const databaseFileName = "wayout.db"
+const (
+	databaseFileName    = "wayout.db"
+	readOnlyConnections = 4
+)
 
 type Store struct {
 	database     *sql.DB
@@ -61,7 +64,7 @@ func OpenReadOnly(ctx context.Context, dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", databasePath, err)
 	}
-	database.SetMaxOpenConns(1)
+	database.SetMaxOpenConns(readOnlyConnections)
 
 	var schemaVersion int
 	if err := database.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
