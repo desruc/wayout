@@ -1,0 +1,107 @@
+package api
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+var discardLogger = slog.New(slog.DiscardHandler)
+
+func TestHandlerAnswersOnlyReads(t *testing.T) {
+	tests := []struct {
+		method     string
+		wantStatus int
+		wantBody   string
+	}{
+		{http.MethodGet, http.StatusOK, `{"status":"ok"}` + "\n"},
+		{http.MethodHead, http.StatusOK, `{"status":"ok"}` + "\n"},
+		{http.MethodPost, http.StatusMethodNotAllowed, `{"error":"only GET and HEAD are allowed"}` + "\n"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.method, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+
+			newHandler(discardLogger).ServeHTTP(recorder, httptest.NewRequest(test.method, "/healthz", nil))
+
+			if recorder.Code != test.wantStatus {
+				t.Errorf("status = %d, want %d", recorder.Code, test.wantStatus)
+			}
+			if got := recorder.Body.String(); got != test.wantBody {
+				t.Errorf("body = %q, want %q", got, test.wantBody)
+			}
+			if got := recorder.Header().Get("Content-Type"); got != "application/json" {
+				t.Errorf("content type = %q, want application/json", got)
+			}
+			if test.wantStatus == http.StatusMethodNotAllowed && recorder.Header().Get("Allow") != "GET, HEAD" {
+				t.Errorf("allow = %q, want GET, HEAD", recorder.Header().Get("Allow"))
+			}
+		})
+	}
+}
+
+func TestListenFailsWhenThePortIsTaken(t *testing.T) {
+	takenListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = takenListener.Close() })
+
+	_, err = Listen(takenListener.Addr().String(), discardLogger)
+
+	if err == nil || !strings.Contains(err.Error(), "set WAYOUT_LISTEN to a free port") {
+		t.Errorf("error = %v, want one that says to set WAYOUT_LISTEN", err)
+	}
+}
+
+func TestServeFinishesRunningRequestsWhenStopped(t *testing.T) {
+	server, err := Listen("127.0.0.1:0", discardLogger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestStarted := make(chan struct{})
+	releaseRequest := make(chan struct{})
+	server.httpServer.Handler = http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		close(requestStarted)
+		<-releaseRequest
+		_, _ = io.WriteString(writer, "finished")
+	})
+	shutdownStarted := make(chan struct{})
+	server.httpServer.RegisterOnShutdown(func() { close(shutdownStarted) })
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(ctx) }()
+
+	responseBody := make(chan string, 1)
+	go func() {
+		response, err := http.Get("http://" + server.listener.Addr().String() + "/")
+		if err != nil {
+			responseBody <- err.Error()
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		body, _ := io.ReadAll(response.Body)
+		responseBody <- string(body)
+	}()
+	<-requestStarted
+	stop()
+	select {
+	case <-shutdownStarted:
+	case err := <-served:
+		t.Fatalf("Serve = %v before the running request finished, want it to wait", err)
+	}
+	close(releaseRequest)
+
+	if got := <-responseBody; got != "finished" {
+		t.Errorf("response = %q, want the running request to finish", got)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("Serve = %v, want nil", err)
+	}
+}
