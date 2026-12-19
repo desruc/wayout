@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -73,7 +74,7 @@ func TestRunRecordsEveryMinuteAndTheUnfinishedMinuteOnShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		database, dataDir := openStore(t)
 		var sampleCount uint64
-		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+		collector := testCollector(sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
 			sampleCount++
 			return aggregate.Sample{
 				Time: time.Now(),
@@ -87,7 +88,7 @@ func TestRunRecordsEveryMinuteAndTheUnfinishedMinuteOnShutdown(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute+30*time.Second)
 		defer cancel()
 
-		if err := collector.Run(ctx); err != nil {
+		if err := collector.Run(ctx, database); err != nil {
 			t.Fatalf("Run: %v", err)
 		}
 
@@ -132,7 +133,7 @@ func TestIdleProxyClientKeepsItsRouteForExitIPChecks(t *testing.T) {
 		database, _ := openStore(t)
 		start := time.Now()
 		lastProxyUse := start.Add(time.Minute)
-		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+		collector := testCollector(sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
 			if time.Now().After(lastProxyUse) {
 				return aggregate.Sample{Time: time.Now()}, nil
 			}
@@ -158,7 +159,7 @@ func TestIdleProxyClientKeepsItsRouteForExitIPChecks(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
 		defer cancel()
 
-		if err := collector.Run(ctx); err != nil {
+		if err := collector.Run(ctx, database); err != nil {
 			t.Fatalf("Run: %v", err)
 		}
 
@@ -181,7 +182,7 @@ func TestRunResumesExitIPChecksFromTheStoredOnes(t *testing.T) {
 		if err := database.WriteExitIPCheck(t.Context(), store.ExitIPCheck{CheckedAt: lastDirectCheckTime}); err != nil {
 			t.Fatal(err)
 		}
-		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+		collector := testCollector(sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
 			return aggregate.Sample{Time: time.Now()}, nil
 		}))
 		var gotLastCheckTimes map[netip.AddrPort]time.Time
@@ -191,7 +192,7 @@ func TestRunResumesExitIPChecksFromTheStoredOnes(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 
-		if err := collector.Run(ctx); err != nil {
+		if err := collector.Run(ctx, database); err != nil {
 			t.Fatalf("Run: %v", err)
 		}
 
@@ -210,12 +211,12 @@ func TestLookShowsTheFixture(t *testing.T) {
 		ProxyProbe:  false,
 		ExitIPCheck: false,
 	}
-	collector, err := New(settings, database, discardLogger)
+	collector, err := New(t.Context(), settings, discardLogger)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 
-	picture, err := collector.Look(t.Context())
+	picture, err := collector.Look(t.Context(), database)
 	if err != nil {
 		t.Fatalf("Look: %v", err)
 	}
@@ -246,47 +247,48 @@ func TestLookShowsTheFixture(t *testing.T) {
 }
 
 func TestNewRefusesAHostWithoutAConnectionTable(t *testing.T) {
-	_, err := New(config.Config{ProcRoot: t.TempDir()}, nil, discardLogger)
+	_, err := New(t.Context(), config.Config{ProcRoot: t.TempDir()}, discardLogger)
 	if err == nil || !strings.Contains(err.Error(), "can't read the host's connection table") {
 		t.Errorf("New with no host connection table = %v, want an error naming it", err)
 	}
 }
 
-func TestRunRefusesToStartWhenNoContainersFilesCanBeRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		database, _ := openStore(t)
-		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
-			return aggregate.Sample{Time: time.Now()}, nil
-		}))
-		collector.readInventory = func(context.Context) (inventory.Inventory, error) {
-			return inventory.Inventory{UnreadableContainerNames: []string{vpnContainer.Name, proxyClient.Name}}, nil
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
+func TestStartingInventoryIsRefusedWhenNoContainersFilesCanBeRead(t *testing.T) {
+	collector := testCollector(nil)
+	collector.readInventory = func(context.Context) (inventory.Inventory, error) {
+		return inventory.Inventory{UnreadableContainers: []inventory.UnreadableContainer{{Name: vpnContainer.Name, PID: vpnContainer.PID}, {Name: proxyClient.Name, PID: proxyClient.PID}}}, nil
+	}
 
-		err := collector.Run(ctx)
+	_, err := collector.readStartingInventory(t.Context())
 
-		if err == nil || !strings.Contains(err.Error(), "--pid=host") {
-			t.Errorf("Run with no readable container = %v, want an error naming --pid=host", err)
-		}
-	})
+	if err == nil || !strings.Contains(err.Error(), "--pid=host") {
+		t.Errorf("readStartingInventory with no readable container = %v, want an error naming --pid=host", err)
+	}
 }
 
-func TestRunStopsWithoutErrorWhenStoppedWhileStarting(t *testing.T) {
+func TestRunWarnsAboutAContainerThatStoppedBeforeARefreshReadIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		database, _ := openStore(t)
-		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+		var logs bytes.Buffer
+		collector := testCollector(sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
 			return aggregate.Sample{Time: time.Now()}, nil
 		}))
-		collector.readInventory = func(ctx context.Context) (inventory.Inventory, error) {
-			<-ctx.Done()
-			return inventory.Inventory{}, ctx.Err()
+		collector.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		collector.readInventory = func(context.Context) (inventory.Inventory, error) {
+			return inventory.Inventory{
+				Containers:           []inventory.Container{vpnContainer},
+				UnreadableContainers: []inventory.UnreadableContainer{{Name: proxyClient.Name, PID: proxyClient.PID}},
+			}, nil
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancel()
 
-		if err := collector.Run(ctx); err != nil {
-			t.Errorf("Run stopped while reading the first containers = %v, want nil", err)
+		if err := collector.Run(ctx, database); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+
+		if want := `msg="skipped a container that stopped while Wayout read it" container=app-1 pid=200`; !strings.Contains(logs.String(), want) {
+			t.Errorf("logs = %s\nwant them to contain %s", logs.String(), want)
 		}
 	})
 }
@@ -306,13 +308,14 @@ func (proxyProber) Probe(_ context.Context, endpoint netip.AddrPort) (probe.Resu
 	return probe.Result{Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP, ExitIP: netip.MustParseAddr("203.0.113.7")}, nil
 }
 
-func testCollector(database *store.Store, sampler Sampler) *Collector {
+func testCollector(sampler Sampler) *Collector {
+	containerInventory := inventory.Inventory{Containers: []inventory.Container{vpnContainer, proxyClient, proxyClientSharer}}
 	return &Collector{
-		store:     database,
-		retention: 30 * 24 * time.Hour,
-		logger:    discardLogger,
+		retention:         30 * 24 * time.Hour,
+		logger:            discardLogger,
+		startingInventory: containerInventory,
 		readInventory: func(context.Context) (inventory.Inventory, error) {
-			return inventory.Inventory{Containers: []inventory.Container{vpnContainer, proxyClient, proxyClientSharer}}, nil
+			return containerInventory, nil
 		},
 		sampler:         sampler,
 		prober:          proxyProber{},

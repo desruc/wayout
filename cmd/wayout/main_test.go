@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -125,11 +126,29 @@ func TestRunServesHealthUntilTerminated(t *testing.T) {
 
 func TestRunStopsServingWhenCollectingFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
+	dataDir := t.TempDir()
+	database, err := store.Open(t.Context(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rawDatabase, err := sql.Open("sqlite", filepath.Join(dataDir, "wayout.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDatabase.Exec("DROP TABLE exit_ip_checks"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rawDatabase.Close(); err != nil {
+		t.Fatal(err)
+	}
 	environ := []string{
 		"WAYOUT_LISTEN=" + freeAddress(t),
-		"WAYOUT_DATA_DIR=" + t.TempDir(),
+		"WAYOUT_DATA_DIR=" + dataDir,
 		"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
-		"DOCKER_HOST=tcp://" + freeAddress(t),
+		"DOCKER_HOST=tcp://" + snapshottest.ServeDocker(t, fixtureFolder).Address,
 		"WAYOUT_PROXY_PROBE=false",
 		"WAYOUT_EXIT_IP_CHECK=false",
 	}
@@ -138,11 +157,89 @@ func TestRunStopsServingWhenCollectingFails(t *testing.T) {
 
 	select {
 	case exitCode := <-exited:
-		if exitCode != 1 {
-			t.Errorf("exit code = %d, want 1; stderr: %s", exitCode, stderr.String())
+		if exitCode != 1 || !bytes.Contains(stderr.Bytes(), []byte("collecting failed")) {
+			t.Errorf("exit code = %d, want 1 after collecting failed; stderr: %s", exitCode, stderr.String())
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("wayout run kept serving after collecting failed")
+	}
+}
+
+func TestStopWhileReadingTheFirstContainersEndsRunCleanlyAndDumpWithAnError(t *testing.T) {
+	for _, testCase := range []struct {
+		command      string
+		wantExitCode int
+	}{{"run", 0}, {"dump", 1}} {
+		t.Run(testCase.command, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			silentDocker, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = silentDocker.Close() })
+			environ := []string{
+				"WAYOUT_LISTEN=" + freeAddress(t),
+				"WAYOUT_DATA_DIR=" + t.TempDir(),
+				"WAYOUT_PROC_ROOT=" + filepath.Join(fixtureFolder, "proc"),
+				"DOCKER_HOST=tcp://" + silentDocker.Addr().String(),
+				"WAYOUT_PROXY_PROBE=false",
+				"WAYOUT_EXIT_IP_CHECK=false",
+			}
+			exited := make(chan int, 1)
+			go func() { exited <- run([]string{testCase.command}, environ, "v1.2.3", &stdout, &stderr) }()
+
+			dockerConnection, err := silentDocker.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = dockerConnection.Close() })
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+
+			if exitCode := <-exited; exitCode != testCase.wantExitCode {
+				t.Errorf("exit code = %d, want %d; stderr: %s", exitCode, testCase.wantExitCode, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunAndDumpRefuseWithoutPIDHostBeforeOpeningTheDatabase(t *testing.T) {
+	hostOnlyProcRoot := t.TempDir()
+	if err := os.CopyFS(filepath.Join(hostOnlyProcRoot, "1"), os.DirFS(filepath.Join(fixtureFolder, "proc", "1"))); err != nil {
+		t.Fatal(err)
+	}
+	dockerEndpoint := snapshottest.ServeDocker(t, fixtureFolder)
+
+	for _, command := range []string{"run", "dump"} {
+		t.Run(command, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			dataDir := t.TempDir()
+			environ := []string{
+				"WAYOUT_LISTEN=" + freeAddress(t),
+				"WAYOUT_DATA_DIR=" + dataDir,
+				"WAYOUT_PROC_ROOT=" + hostOnlyProcRoot,
+				"DOCKER_HOST=tcp://" + dockerEndpoint.Address,
+				"WAYOUT_PROXY_PROBE=false",
+				"WAYOUT_EXIT_IP_CHECK=false",
+			}
+
+			exitCode := run([]string{command}, environ, "v1.2.3", &stdout, &stderr)
+
+			if exitCode != 1 || !bytes.Contains(stderr.Bytes(), []byte("run Wayout with --pid=host")) {
+				t.Errorf("exit code = %d, want 1 with an error naming --pid=host; stderr: %s", exitCode, stderr.String())
+			}
+			if bytes.Contains(stderr.Bytes(), []byte("stopped while Wayout read it")) {
+				t.Errorf("stderr = %s, want no warning that a container stopped", stderr.String())
+			}
+			dataFiles, err := os.ReadDir(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(dataFiles) != 0 {
+				t.Errorf("data folder has %v, want it left empty", dataFiles)
+			}
+		})
 	}
 }
 

@@ -35,13 +35,13 @@ const (
 const sharedNamespaceRouteKind = "shared_namespace"
 
 type Collector struct {
-	store           *store.Store
-	retention       time.Duration
-	logger          *slog.Logger
-	readInventory   func(context.Context) (inventory.Inventory, error)
-	sampler         Sampler
-	prober          prober
-	runExitIPChecks func(ctx context.Context, lastCheckTimesByProxyEndpoint map[netip.AddrPort]time.Time, listRoutes func() []exitip.Route, recordResult func(exitip.Result))
+	retention         time.Duration
+	logger            *slog.Logger
+	startingInventory inventory.Inventory
+	readInventory     func(context.Context) (inventory.Inventory, error)
+	sampler           Sampler
+	prober            prober
+	runExitIPChecks   func(ctx context.Context, lastCheckTimesByProxyEndpoint map[netip.AddrPort]time.Time, listRoutes func() []exitip.Route, recordResult func(exitip.Result))
 }
 
 type Picture struct {
@@ -52,7 +52,7 @@ type Picture struct {
 	ExitIPChecks []store.ExitIPCheck
 }
 
-func New(settings config.Config, database *store.Store, logger *slog.Logger) (*Collector, error) {
+func New(ctx context.Context, settings config.Config, logger *slog.Logger) (*Collector, error) {
 	hostConntrackPath, err := procfs.NetFilePath(settings.ProcRoot, hostPID, procfs.ConntrackFile)
 	if err != nil {
 		return nil, err
@@ -70,8 +70,7 @@ func New(settings config.Config, database *store.Store, logger *slog.Logger) (*C
 	}
 
 	dockerClient := docker.NewClient(settings.Docker)
-	return &Collector{
-		store:     database,
+	collector := &Collector{
 		retention: settings.Retention,
 		logger:    logger,
 		readInventory: func(ctx context.Context) (inventory.Inventory, error) {
@@ -80,15 +79,20 @@ func New(settings config.Config, database *store.Store, logger *slog.Logger) (*C
 		sampler:         procSampler{procRoot: settings.ProcRoot, logger: logger},
 		prober:          prober,
 		runExitIPChecks: checker.Run,
-	}, nil
+	}
+	collector.startingInventory, err = collector.readStartingInventory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return collector, nil
 }
 
-func (collector *Collector) Run(ctx context.Context) error {
-	return collector.newCollection().run(ctx)
+func (collector *Collector) Run(ctx context.Context, database *store.Store) error {
+	return collector.newCollection(database).run(ctx)
 }
 
-func (collector *Collector) Look(ctx context.Context) (Picture, error) {
-	return collector.newCollection().look(ctx)
+func (collector *Collector) Look(ctx context.Context, database *store.Store) (Picture, error) {
+	return collector.newCollection(database).look(ctx)
 }
 
 type prober interface {
@@ -97,6 +101,7 @@ type prober interface {
 
 type collection struct {
 	*Collector
+	store             *store.Store
 	inventory         inventory.Inventory
 	aggregator        *aggregate.Aggregator
 	recentConnections map[attribution.Connection]time.Time
@@ -116,9 +121,11 @@ type loggedRoute struct {
 	namespace      inventory.Namespace
 }
 
-func (collector *Collector) newCollection() *collection {
+func (collector *Collector) newCollection(database *store.Store) *collection {
 	return &collection{
 		Collector:         collector,
+		store:             database,
+		inventory:         collector.startingInventory,
 		aggregator:        aggregate.New(),
 		recentConnections: map[attribution.Connection]time.Time{},
 		loggedRoutes:      map[string]loggedRoute{},
@@ -128,12 +135,6 @@ func (collector *Collector) newCollection() *collection {
 }
 
 func (collection *collection) run(ctx context.Context) error {
-	if err := collection.readFirstInventory(ctx); err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return err
-	}
 	lastExitIPChecks, err := collection.store.LatestExitIPChecks(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -182,9 +183,6 @@ func (collection *collection) run(ctx context.Context) error {
 }
 
 func (collection *collection) look(ctx context.Context) (Picture, error) {
-	if err := collection.readFirstInventory(ctx); err != nil {
-		return Picture{}, err
-	}
 	sample, err := collection.sampler.Sample(collection.inventory)
 	if err != nil {
 		return Picture{}, err
@@ -223,16 +221,18 @@ func nextSampleTime(now time.Time) time.Time {
 	return next
 }
 
-func (collection *collection) readFirstInventory(ctx context.Context) error {
-	if err := collection.refreshInventory(ctx); err != nil {
-		return err
+func (collector *Collector) readStartingInventory(ctx context.Context) (inventory.Inventory, error) {
+	containerInventory, err := collector.readInventory(ctx)
+	if err != nil {
+		return inventory.Inventory{}, fmt.Errorf("read the running containers: %w", err)
 	}
-	if len(collection.inventory.UnreadableContainerNames) > 0 && !slices.ContainsFunc(collection.inventory.Containers, func(container inventory.Container) bool {
+	if len(containerInventory.UnreadableContainers) > 0 && !slices.ContainsFunc(containerInventory.Containers, func(container inventory.Container) bool {
 		return container.Namespace.Kind != inventory.HostNamespace
 	}) {
-		return errors.New("can't read the network files of any running container under WAYOUT_PROC_ROOT, so Wayout would see only the host; run Wayout with --pid=host, and check that WAYOUT_PROC_ROOT is the host's /proc")
+		return inventory.Inventory{}, errors.New("can't read the network files of any running container under WAYOUT_PROC_ROOT, so Wayout would see only the host; run Wayout with --pid=host, and check that WAYOUT_PROC_ROOT is the host's /proc")
 	}
-	return nil
+	collector.logUnreadableContainers(containerInventory)
+	return containerInventory, nil
 }
 
 func (collection *collection) refreshInventory(ctx context.Context) error {
@@ -240,8 +240,15 @@ func (collection *collection) refreshInventory(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the running containers: %w", err)
 	}
+	collection.logUnreadableContainers(containerInventory)
 	collection.inventory = containerInventory
 	return nil
+}
+
+func (collector *Collector) logUnreadableContainers(containerInventory inventory.Inventory) {
+	for _, container := range containerInventory.UnreadableContainers {
+		collector.logger.Warn("skipped a container that stopped while Wayout read it", "container", container.Name, "pid", container.PID)
+	}
 }
 
 func (collection *collection) sample() {

@@ -35,7 +35,9 @@ A container whose files are gone when Wayout reads them has stopped, and is
 skipped with a warning until the next refresh. If that happens to every
 running container that has its own namespace or shares one when
 `wayout run` or `wayout dump` starts, they refuse to start: Wayout is
-probably not running with `--pid=host`, and would see only the host.
+probably not running with `--pid=host`, and would see only the host. They
+check this before opening the database, so a run without `--pid=host`
+leaves `WAYOUT_DATA_DIR` as it was.
 
 `wayout sanitise <raw-folder> <folder>` reads a raw snapshot that
 `wayout snapshot --raw` wrote: the files listed under "Files written" below,
@@ -335,7 +337,9 @@ created, so a partial snapshot isn't left behind.
 
 Wayout keeps its database in `WAYOUT_DATA_DIR` (default `/data`), which must
 be a folder that already exists, mounted from the host. `wayout run` opens
-it, and Wayout writes these files there, all with mode `0600`:
+it once it has checked that it can read the host's and the containers'
+files under `WAYOUT_PROC_ROOT`, and Wayout writes these files there, all
+with mode `0600`:
 
 - `wayout.db`: the SQLite database, created if it doesn't exist.
 - `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
