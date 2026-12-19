@@ -272,6 +272,25 @@ func TestRunRefusesToStartWhenNoContainersFilesCanBeRead(t *testing.T) {
 	})
 }
 
+func TestRunStopsWithoutErrorWhenStoppedWhileStarting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database, _ := openStore(t)
+		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+			return aggregate.Sample{Time: time.Now()}, nil
+		}))
+		collector.readInventory = func(ctx context.Context) (inventory.Inventory, error) {
+			<-ctx.Done()
+			return inventory.Inventory{}, ctx.Err()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+
+		if err := collector.Run(ctx); err != nil {
+			t.Errorf("Run stopped while reading the first containers = %v, want nil", err)
+		}
+	})
+}
+
 type sampleFunc func(inventory.Inventory) (aggregate.Sample, error)
 
 func (sample sampleFunc) Sample(containerInventory inventory.Inventory) (aggregate.Sample, error) {
