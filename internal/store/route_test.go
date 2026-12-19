@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
+func TestWriteMinuteKeepsOneRouteRowPerContainerAndMinute(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	minuteStart := time.Date(2026, 12, 19, 10, 4, 0, 0, time.UTC)
 	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
@@ -22,8 +22,8 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 			{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-2", ProxyVerdict: "proxy_check_failed"},
 		},
 	} {
-		if err := store.WriteRoutes(t.Context(), minuteStart, routeSnapshots); err != nil {
-			t.Fatalf("WriteRoutes: %v", err)
+		if err := store.WriteMinute(t.Context(), Minute{Start: minuteStart, Routes: routeSnapshots}); err != nil {
+			t.Fatalf("WriteMinute: %v", err)
 		}
 	}
 
@@ -43,8 +43,8 @@ func TestLatestRoutesGiveEachContainersLastRouteInTheRange(t *testing.T) {
 		{{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy"}},
 		{{ContainerName: "app-1", Kind: "direct"}, {ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"}},
 	} {
-		if err := store.WriteRoutes(t.Context(), firstMinute.Add(time.Duration(minuteIndex)*time.Minute), routeSnapshots); err != nil {
-			t.Fatalf("WriteRoutes: %v", err)
+		if err := store.WriteMinute(t.Context(), Minute{Start: firstMinute.Add(time.Duration(minuteIndex) * time.Minute), Routes: routeSnapshots}); err != nil {
+			t.Fatalf("WriteMinute: %v", err)
 		}
 	}
 

@@ -13,6 +13,7 @@ import (
 
 type Minute struct {
 	Start        time.Time
+	Routes       []RouteSnapshot
 	Traffic      []Traffic
 	Destinations []Destination
 }
@@ -49,6 +50,11 @@ func (store *Store) WriteMinute(ctx context.Context, minute Minute) (err error) 
 
 	minuteSecond := minute.Start.Unix()
 	containerIDs := map[string]int64{}
+	for _, routeSnapshot := range minute.Routes {
+		if err := writeRoute(ctx, transaction, containerIDs, minuteSecond, routeSnapshot); err != nil {
+			return err
+		}
+	}
 	for _, traffic := range minute.Traffic {
 		containerID, err := lookUpContainerID(ctx, transaction, containerIDs, traffic.ContainerName)
 		if err != nil {

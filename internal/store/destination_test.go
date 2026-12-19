@@ -59,9 +59,6 @@ func TestBypassDestinationCountsCountEachPublicDestinationReachedWhileRoutedThro
 		if routeKind != "direct" {
 			routeSnapshot.ProxyAddress, routeSnapshot.ProxyContainerName = proxyAddress, "vpn-1"
 		}
-		if err := store.WriteRoutes(t.Context(), minuteStart, []RouteSnapshot{routeSnapshot, {ContainerName: "app-2", Kind: "direct"}}); err != nil {
-			t.Fatalf("WriteRoutes: %v", err)
-		}
 		destinations := []Destination{
 			tcpDestination("app-1", proxyAddress.String(), 5),
 			tcpDestination("app-1", "192.168.1.1:53", 1),
@@ -70,7 +67,7 @@ func TestBypassDestinationCountsCountEachPublicDestinationReachedWhileRoutedThro
 		for _, publicDestination := range publicDestinationsByMinute[minuteIndex] {
 			destinations = append(destinations, tcpDestination("app-1", publicDestination, 60))
 		}
-		if err := store.WriteMinute(t.Context(), Minute{Start: minuteStart, Destinations: destinations}); err != nil {
+		if err := store.WriteMinute(t.Context(), Minute{Start: minuteStart, Routes: []RouteSnapshot{routeSnapshot, {ContainerName: "app-2", Kind: "direct"}}, Destinations: destinations}); err != nil {
 			t.Fatalf("WriteMinute: %v", err)
 		}
 	}
