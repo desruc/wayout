@@ -129,10 +129,16 @@ func (collector *Collector) newCollection() *collection {
 
 func (collection *collection) run(ctx context.Context) error {
 	if err := collection.readFirstInventory(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	lastExitIPChecks, err := collection.store.LatestExitIPChecks(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	lastExitIPCheckTimes := map[netip.AddrPort]time.Time{}
