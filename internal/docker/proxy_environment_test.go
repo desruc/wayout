@@ -1,6 +1,9 @@
 package docker
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestProxyEnvironmentKeepsOnlyProxyVariablesWithoutCredentials(t *testing.T) {
 	var environment ProxyEnvironment
@@ -29,5 +32,19 @@ func TestProxyEnvironmentKeepsOnlyProxyVariablesWithoutCredentials(t *testing.T)
 	}
 	if environment != want {
 		t.Errorf("UnmarshalJSON =\n%+v\nwant\n%+v", environment, want)
+	}
+}
+
+func TestProxyEnvironmentListsEachProxyURLOnce(t *testing.T) {
+	environment := ProxyEnvironment{
+		HTTPProxy:          "http://proxy-1:3128",
+		HTTPSProxy:         "http://proxy-1:3128",
+		HTTPProxyLowercase: "http://proxy-1:3128",
+		AllProxyLowercase:  "socks5://proxy-1:1080",
+	}
+
+	want := []string{"http://proxy-1:3128", "socks5://proxy-1:1080"}
+	if got := environment.ProxyURLs(); !slices.Equal(got, want) {
+		t.Errorf("ProxyURLs() = %v, want %v", got, want)
 	}
 }

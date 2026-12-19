@@ -20,13 +20,14 @@ type Inventory struct {
 }
 
 type Container struct {
-	ID          string
-	Name        string
-	NetworkMode string
-	Addresses   map[string]netip.Addr
-	PID         int
-	Namespace   Namespace
-	Interfaces  []string
+	ID               string
+	Name             string
+	NetworkMode      string
+	Addresses        map[string]netip.Addr
+	PID              int
+	Namespace        Namespace
+	Interfaces       []string
+	ProxyEnvironment docker.ProxyEnvironment
 }
 
 type Namespace struct {
@@ -51,12 +52,13 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 	var containers []Container
 	for _, runningContainer := range runningContainers {
 		container := Container{
-			ID:          runningContainer.ID,
-			Name:        runningContainer.Name,
-			NetworkMode: runningContainer.NetworkMode,
-			Addresses:   addresses(runningContainer.Networks),
-			PID:         runningContainer.PID,
-			Namespace:   resolveNamespace(runningContainer, runningContainers),
+			ID:               runningContainer.ID,
+			Name:             runningContainer.Name,
+			NetworkMode:      runningContainer.NetworkMode,
+			Addresses:        addresses(runningContainer.Networks),
+			PID:              runningContainer.PID,
+			Namespace:        resolveNamespace(runningContainer, runningContainers),
+			ProxyEnvironment: runningContainer.ProxyEnvironment,
 		}
 		if strings.HasPrefix(container.NetworkMode, containerNetworkModePrefix) && container.Namespace.Kind == OwnNamespace {
 			logger.Warn("counted a container as its own namespace, because the container its network mode names isn't running", "container", container.Name, "network_mode", container.NetworkMode)

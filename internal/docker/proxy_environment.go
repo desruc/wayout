@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -68,6 +69,16 @@ func (environment ProxyEnvironment) MapValues(mapValue func(string) (string, err
 		*variable.value = mappedValue
 	}
 	return environment, nil
+}
+
+func (environment ProxyEnvironment) ProxyURLs() []string {
+	var proxyURLs []string
+	for _, variable := range environment.variables() {
+		if *variable.value != "" && !slices.Contains(proxyURLs, *variable.value) {
+			proxyURLs = append(proxyURLs, *variable.value)
+		}
+	}
+	return proxyURLs
 }
 
 type proxyVariable struct {

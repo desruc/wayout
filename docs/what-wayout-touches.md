@@ -135,8 +135,9 @@ route, straight from the server.
 
 Nothing runs the exit-IP checker yet. Once it runs, it checks each route
 out of the server, not each container: the server itself, directly, and
-each proxy that probes found, through that proxy. A VPN container without a
-proxy isn't checked.
+each proxy a container uses, through that proxy, once a probe has got an
+exit IP back through it. A VPN container without a proxy isn't checked, and
+neither is a proxy that needs a password or whose check failed.
 
 A check asks the providers in its list one at a time, in random order, and
 stops as soon as more than half of the list agree on an address (two of the
@@ -164,9 +165,11 @@ With `WAYOUT_EXIT_IP_CHECK=false`, the checker sends nothing at all.
 
 ## Probes
 
-Nothing runs the prober yet. It probes the endpoint (an IP address and port)
-it is given. A later version will give it only endpoints that other
-containers already connect to.
+Nothing runs the prober yet. Once it runs, it probes only endpoints (an IP
+address and port) that other containers already connect to: a TCP port on a
+VPN container's own Docker address, seen in that container's connection
+table as a connection from another container. It never probes a destination
+outside the server, or an endpoint no container uses.
 
 A probe asks the endpoint to fetch the URL of one
 [tunnel provider](#tunnel-providers), picked at random, first as an HTTP
