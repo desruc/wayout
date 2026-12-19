@@ -1,7 +1,8 @@
 # Wayout
 
 > **Pre-release.** Wayout is under active development. It records what it
-> sees but has no page to show it yet. Expect breaking changes until v0.1.
+> sees, but its page shows only the routes out of the server so far. Expect
+> breaking changes until v0.1.
 
 See [What Wayout touches](docs/what-wayout-touches.md) for everything it
 reads, calls, sends or writes outside its own process.
@@ -48,9 +49,10 @@ address and leave out the socket mount. [What Wayout
 touches](docs/what-wayout-touches.md#docker-api-endpoints) lists what the
 proxy needs to allow.
 
-Once it's running, `http://<server>:3020/healthz` answers
-`{"status":"ok"}`. There's no login, so keep the port on your LAN, and put
-a reverse proxy that adds one in front of it before you expose it further.
+Once it's running, open `http://<server>:3020/` for the page, and
+`http://<server>:3020/healthz` answers `{"status":"ok"}`. There's no login,
+so keep the port on your LAN, and put a reverse proxy that adds one in front
+of it before you expose it further.
 [What Wayout touches](docs/what-wayout-touches.md#listening-port) lists what
 the port serves.
 
