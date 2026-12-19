@@ -338,7 +338,8 @@ created, so a partial snapshot isn't left behind.
 Wayout keeps its database in `WAYOUT_DATA_DIR` (default `/data`), which must
 be a folder that already exists, mounted from the host. `wayout run` opens
 it once it has checked that it can read the host's and the containers'
-files under `WAYOUT_PROC_ROOT`, and Wayout writes these files there, all with mode `0600`:
+files under `WAYOUT_PROC_ROOT`, and Wayout writes these files there, all
+with mode `0600`:
 
 - `wayout.db`: the SQLite database, created if it doesn't exist.
 - `wayout.db-wal` and `wayout.db-shm`: SQLite's write-ahead log and its
