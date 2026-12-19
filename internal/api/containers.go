@@ -46,9 +46,9 @@ type routeProxy struct {
 }
 
 type destination struct {
-	Protocol    conntrack.Protocol `json:"protocol"`
-	Destination netip.AddrPort     `json:"destination"`
-	Connections int                `json:"connections"`
+	Protocol          conntrack.Protocol `json:"protocol"`
+	Destination       netip.AddrPort     `json:"destination"`
+	ConnectionMinutes int                `json:"connection_minutes"`
 }
 
 func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *http.Request) {
@@ -74,9 +74,9 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 	destinationsByContainer := map[string][]destination{}
 	for _, topDestination := range topDestinations {
 		destinationsByContainer[topDestination.ContainerName] = append(destinationsByContainer[topDestination.ContainerName], destination{
-			Protocol:    topDestination.Protocol,
-			Destination: topDestination.Address,
-			Connections: topDestination.ConnectionCount,
+			Protocol:          topDestination.Protocol,
+			Destination:       topDestination.Address,
+			ConnectionMinutes: topDestination.ConnectionCount,
 		})
 	}
 

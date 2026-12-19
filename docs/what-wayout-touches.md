@@ -102,7 +102,7 @@ front of it before you expose it any further.
 | --- | --- |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
 | `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it. For each, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
-| `GET /api/containers` | For the last 24 hours: each container seen in them by name, when it was last seen, its latest route (with the proxy's container, address and port, or the container whose network it shares), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connections (address, port, protocol and count). The host's top destinations are listed separately, as the host. |
+| `GET /api/containers` | For the last 24 hours: each container seen in them by name, when it was last seen, its latest route (with the proxy's container, address and port, or the container whose network it shares), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol and that count). The host's top destinations are listed separately, as the host. |
 
 These answers include container names, the Docker addresses of proxies,
 exit IPs and the public addresses containers connect to, which is what the
