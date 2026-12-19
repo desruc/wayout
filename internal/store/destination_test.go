@@ -48,10 +48,11 @@ func TestTopDestinationsRankEachContainersDestinationsInTheRange(t *testing.T) {
 	}
 }
 
-func TestBypassConnectionCountsCountPublicDestinationsWhileRoutedThroughAProxy(t *testing.T) {
+func TestBypassDestinationCountsCountEachPublicDestinationReachedWhileRoutedThroughAProxy(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	firstMinute := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
+	publicDestinationsByMinute := [][]string{{"198.51.100.1:443"}, {"198.51.100.1:443", "198.51.100.1:8443"}, {"198.51.100.2:443"}}
 	for minuteIndex, routeKind := range []string{"proxy", "possible_proxy", "direct"} {
 		minuteStart := firstMinute.Add(time.Duration(minuteIndex) * time.Minute)
 		routeSnapshot := RouteSnapshot{ContainerName: "app-1", Kind: routeKind}
@@ -64,21 +65,23 @@ func TestBypassConnectionCountsCountPublicDestinationsWhileRoutedThroughAProxy(t
 		destinations := []Destination{
 			tcpDestination("app-1", proxyAddress.String(), 5),
 			tcpDestination("app-1", "192.168.1.1:53", 1),
-			tcpDestination("app-1", "198.51.100.1:443", minuteIndex+1),
 			tcpDestination("app-2", "198.51.100.1:443", 7),
+		}
+		for _, publicDestination := range publicDestinationsByMinute[minuteIndex] {
+			destinations = append(destinations, tcpDestination("app-1", publicDestination, 60))
 		}
 		if err := store.WriteMinute(t.Context(), Minute{Start: minuteStart, Destinations: destinations}); err != nil {
 			t.Fatalf("WriteMinute: %v", err)
 		}
 	}
 
-	got, err := store.BypassConnectionCounts(t.Context(), firstMinute, firstMinute.Add(3*time.Minute))
+	got, err := store.BypassDestinationCounts(t.Context(), firstMinute, firstMinute.Add(3*time.Minute))
 	if err != nil {
-		t.Fatalf("BypassConnectionCounts: %v", err)
+		t.Fatalf("BypassDestinationCounts: %v", err)
 	}
 
-	if want := map[string]int{"app-1": 3}; !maps.Equal(got, want) {
-		t.Errorf("BypassConnectionCounts = %v, want %v: the public destination in the two proxied minutes, not the proxy, the LAN, the direct minute or the direct container", got, want)
+	if want := map[string]int{"app-1": 2}; !maps.Equal(got, want) {
+		t.Errorf("BypassDestinationCounts = %v, want %v: the two public destinations in the proxied minutes, each once however many connections and minutes it had, and not the proxy, the LAN, the direct minute or the direct container", got, want)
 	}
 }
 
@@ -93,6 +96,9 @@ func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 					t.Errorf("query plan for %q has %q, which reads every row of %s; keep the container_id condition so SQLite seeks each container's primary-key range", query, planStep, table)
 				}
 			}
+			if planStep == "USE TEMP B-TREE FOR GROUP BY" {
+				t.Errorf("query plan for %q has %q, which sorts every row in the range in memory (temp_store is MEMORY): about 1.4 GiB for 30 days on a large database; add up in Go, or use DISTINCT, which keeps only distinct rows", query, planStep)
+			}
 		}
 	}
 	for _, routeQuery := range []string{currentRoutesQuery, latestRoutesQuery} {
@@ -104,7 +110,7 @@ func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 		t.Errorf("query plan for the destinations in a range = %q, want each container's connections looked up by its minutes; keep the CROSS JOIN, which makes SQLite go through the containers first instead of every connection", planSteps)
 	}
 	if planSteps := queryPlan(t, store, proxiedDestinationsQuery); !slices.Contains(planSteps, "SEARCH connection USING PRIMARY KEY (container_id=? AND minute=?)") {
-		t.Errorf("query plan for the bypass connections = %q, want connections looked up by container and minute; keep the CROSS JOIN, which makes SQLite read the proxied minutes from route_snapshots first instead of every connection in the range", planSteps)
+		t.Errorf("query plan for the bypass destinations = %q, want connections looked up by container and minute; keep the CROSS JOIN, which makes SQLite read the proxied minutes from route_snapshots first instead of every connection in the range", planSteps)
 	}
 }
 

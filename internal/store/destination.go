@@ -64,32 +64,32 @@ type storedDestination struct {
 	port          uint16
 }
 
-func (store *Store) BypassConnectionCounts(ctx context.Context, from, to time.Time) (map[string]int, error) {
+func (store *Store) BypassDestinationCounts(ctx context.Context, from, to time.Time) (map[string]int, error) {
 	rows, err := store.database.QueryContext(ctx, proxiedDestinationsQuery, from.Unix(), to.Unix())
 	if err != nil {
-		return nil, fmt.Errorf("read the bypass connections: %w", err)
+		return nil, fmt.Errorf("read the bypass destinations: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	bypassConnectionCounts := map[string]int{}
+	bypassDestinationCounts := map[string]int{}
 	for rows.Next() {
-		var containerName, address string
-		var connectionCount int
-		if err := rows.Scan(&containerName, &address, &connectionCount); err != nil {
-			return nil, fmt.Errorf("read the bypass connections: %w", err)
+		var containerName, address, protocol string
+		var port uint16
+		if err := rows.Scan(&containerName, &address, &protocol, &port); err != nil {
+			return nil, fmt.Errorf("read the bypass destinations: %w", err)
 		}
 		parsedAddress, err := netip.ParseAddr(address)
 		if err != nil {
-			return nil, fmt.Errorf("read the bypass connections: %w", err)
+			return nil, fmt.Errorf("read the bypass destinations: %w", err)
 		}
 		if ipclass.IsPublic(parsedAddress) {
-			bypassConnectionCounts[containerName] += connectionCount
+			bypassDestinationCounts[containerName]++
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read the bypass connections: %w", err)
+		return nil, fmt.Errorf("read the bypass destinations: %w", err)
 	}
-	return bypassConnectionCounts, nil
+	return bypassDestinationCounts, nil
 }
 
 const destinationsInRangeQuery = `
@@ -99,10 +99,9 @@ CROSS JOIN connections_minute AS connection ON connection.container_id = contain
 WHERE connection.minute >= ? AND connection.minute < ?`
 
 const proxiedDestinationsQuery = `
-SELECT container.name, connection.destination_address, sum(connection.connection_count)
+SELECT DISTINCT container.name, connection.destination_address, connection.protocol, connection.destination_port
 FROM route_snapshots AS route
 CROSS JOIN connections_minute AS connection ON connection.container_id = route.container_id AND connection.minute = route.observed_at
 JOIN containers AS container ON container.id = route.container_id
 WHERE route.container_id IN (SELECT id FROM containers) AND route.observed_at >= ? AND route.observed_at < ?
-	AND route.kind IN ('proxy', 'possible_proxy')
-GROUP BY route.container_id, connection.destination_address`
+	AND route.kind IN ('proxy', 'possible_proxy')`

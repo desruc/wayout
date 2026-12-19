@@ -27,11 +27,11 @@ type hostRow struct {
 }
 
 type containerRow struct {
-	Name              string         `json:"name"`
-	LastSeenAt        time.Time      `json:"last_seen_at"`
-	Route             containerRoute `json:"route"`
-	BypassConnections int            `json:"bypass_connections"`
-	TopDestinations   []destination  `json:"top_destinations"`
+	Name               string         `json:"name"`
+	LastSeenAt         time.Time      `json:"last_seen_at"`
+	Route              containerRoute `json:"route"`
+	BypassDestinations int            `json:"bypass_destinations"`
+	TopDestinations    []destination  `json:"top_destinations"`
 }
 
 type containerRoute struct {
@@ -65,7 +65,7 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 		endpoints.writeReadError(writer, err)
 		return
 	}
-	bypassConnectionCounts, err := endpoints.store.BypassConnectionCounts(request.Context(), from, to)
+	bypassDestinationCounts, err := endpoints.store.BypassDestinationCounts(request.Context(), from, to)
 	if err != nil {
 		endpoints.writeReadError(writer, err)
 		return
@@ -88,11 +88,11 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 	}
 	for _, route := range latestRoutes {
 		response.Containers = append(response.Containers, containerRow{
-			Name:              route.ContainerName,
-			LastSeenAt:        route.ObservedAt,
-			Route:             newContainerRoute(route.RouteSnapshot),
-			BypassConnections: bypassConnectionCounts[route.ContainerName],
-			TopDestinations:   append([]destination{}, destinationsByContainer[route.ContainerName]...),
+			Name:               route.ContainerName,
+			LastSeenAt:         route.ObservedAt,
+			Route:              newContainerRoute(route.RouteSnapshot),
+			BypassDestinations: bypassDestinationCounts[route.ContainerName],
+			TopDestinations:    append([]destination{}, destinationsByContainer[route.ContainerName]...),
 		})
 	}
 	endpoints.writeJSON(writer, http.StatusOK, response)

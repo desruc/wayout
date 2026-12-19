@@ -65,12 +65,12 @@ func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.
 		}
 	}
 	for name, row := range rowsByName {
-		wantBypassConnections := 0
+		wantBypassDestinations := 0
 		if name == "app-6" {
-			wantBypassConnections = 1
+			wantBypassDestinations = 1
 		}
-		if row.BypassConnections != wantBypassConnections {
-			t.Errorf("%s bypass connections = %d, want %d", name, row.BypassConnections, wantBypassConnections)
+		if row.BypassDestinations != wantBypassDestinations {
+			t.Errorf("%s bypass destinations = %d, want %d", name, row.BypassDestinations, wantBypassDestinations)
 		}
 	}
 	wantAppDestinations := []destination{
