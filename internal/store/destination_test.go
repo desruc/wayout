@@ -202,9 +202,9 @@ func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
 
 func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	largeTables := []string{"connections_minute", "connections_day", "route_snapshots"}
+	largeTables := []string{"connections_minute", "connections_day", "route_snapshots", "traffic_minute"}
 
-	for _, query := range []string{currentRoutesQuery, latestRoutesQuery, connectionsInRangeQuery, proxiedMinutesQuery, dayTotalsQuery} {
+	for _, query := range []string{currentRoutesQuery, latestRoutesQuery, connectionsInRangeQuery, proxiedMinutesQuery, dayTotalsQuery, trafficInRangeQuery} {
 		for _, planStep := range queryPlan(t, store, query) {
 			for _, table := range largeTables {
 				if strings.HasPrefix(planStep, "SCAN "+table) {
