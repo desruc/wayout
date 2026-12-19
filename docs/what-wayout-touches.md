@@ -191,7 +191,8 @@ The result is one of:
   address came back through it. The provider may be down, or the VPN behind
   the proxy may be. This covers a SOCKS5 proxy that completes the handshake,
   an HTTP proxy that answers `CONNECT` with `500`, `502`, `503` or `504`
-  (tinyproxy sends `500` and gluetun `503` when they can't connect), and an
+  (proxies differ in which of these they send when they can't reach the
+  destination; tinyproxy sends `500`), and an
   `https://` provider that answers through the tunnel with something other
   than an IP address, such as an error or a redirect.
 - **Not a proxy:** anything else, such as a refused connection or a
