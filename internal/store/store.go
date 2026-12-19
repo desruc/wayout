@@ -47,7 +47,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 }
 
 func OpenReadOnly(ctx context.Context, dataDir string) (*Store, error) {
-	databasePath := filepath.Join(dataDir, databaseFileName)
+	databasePath, err := filepath.Abs(filepath.Join(dataDir, databaseFileName))
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
 	parameters := url.Values{
 		"mode":          {"ro"},
 		"_busy_timeout": {"5000"},

@@ -108,7 +108,11 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 }
 
 func TestOpenReadOnlyReadsWithoutCreatingOrWriting(t *testing.T) {
-	dataDir := t.TempDir()
+	t.Chdir(t.TempDir())
+	dataDir := "data"
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := OpenReadOnly(t.Context(), dataDir); err == nil {
 		t.Error("OpenReadOnly of a folder without a database succeeded, want an error")
