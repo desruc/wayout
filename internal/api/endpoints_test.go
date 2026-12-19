@@ -186,12 +186,37 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 	}
 }
 
-func getJSON(t *testing.T, database *store.Store, exitIPCheck bool, path string, response any) string {
-	t.Helper()
+func TestEndpointsWithARangeAnswerForEachSince(t *testing.T) {
+	database := fixtureStore(t, nil)
+	wantTo := time.Date(2026, 12, 19, 10, 30, 0, 0, time.UTC)
+
+	for _, path := range []string{"/api/containers"} {
+		for since, wantLength := range map[string]time.Duration{"": 24 * time.Hour, "?since=1h": time.Hour, "?since=24h": 24 * time.Hour, "?since=7d": 7 * 24 * time.Hour, "?since=30d": 30 * 24 * time.Hour} {
+			var got struct{ From, To time.Time }
+			getJSON(t, database, true, path+since, &got)
+			if !got.To.Equal(wantTo) || !got.From.Equal(wantTo.Add(-wantLength)) {
+				t.Errorf("GET %s%s range = %v to %v, want the %v to %v", path, since, got.From, got.To, wantLength, wantTo)
+			}
+		}
+		for _, since := range []string{"?since=2h", "?since=", "?since=24H", "?since=1h&since=24h"} {
+			recorder := serve(database, true, path+since)
+			if recorder.Code != http.StatusBadRequest || recorder.Body.String() != `{"error":"since must be 1h, 24h, 7d or 30d"}`+"\n" {
+				t.Errorf("GET %s%s = %d %s, want 400 with a JSON error", path, since, recorder.Code, recorder.Body.String())
+			}
+		}
+	}
+}
+
+func serve(database *store.Store, exitIPCheck bool, path string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
 	handler := newHandler(endpoints{store: database, exitIPCheck: exitIPCheck, now: func() time.Time { return fixtureNow }, logger: discardLogger})
-
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+	return recorder
+}
+
+func getJSON(t *testing.T, database *store.Store, exitIPCheck bool, path string, response any) string {
+	t.Helper()
+	recorder := serve(database, exitIPCheck, path)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d %s, want 200", path, recorder.Code, recorder.Body.String())
