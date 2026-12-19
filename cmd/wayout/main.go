@@ -82,7 +82,7 @@ func run(args, environ []string, version string, stdout, stderr io.Writer) int {
 }
 
 func runCollector(args, environ []string, stderr io.Writer) int {
-	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, loadedConfig config.Config, runningCollector *collector.Collector, logger *slog.Logger) int {
+	return withCollector("run", store.Open, args, environ, stderr, func(ctx context.Context, loadedConfig config.Config, runningCollector *collector.Collector, database *store.Store, logger *slog.Logger) int {
 		server, err := api.Listen(loadedConfig.Listen, logger)
 		if err != nil {
 			logger.Error("couldn't start", "error", err)
@@ -95,7 +95,7 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 		var workers sync.WaitGroup
 		workers.Go(func() {
 			defer stopRunning()
-			collectErr = runningCollector.Run(runContext)
+			collectErr = runningCollector.Run(runContext, database)
 		})
 		workers.Go(func() {
 			defer stopRunning()
@@ -117,8 +117,8 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 }
 
 func runDump(args, environ []string, stdout, stderr io.Writer) int {
-	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, _ config.Config, lookingCollector *collector.Collector, logger *slog.Logger) int {
-		picture, err := lookingCollector.Look(ctx)
+	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, _ config.Config, lookingCollector *collector.Collector, database *store.Store, logger *slog.Logger) int {
+		picture, err := lookingCollector.Look(ctx, database)
 		if err != nil {
 			logger.Error("couldn't read the current picture", "error", err)
 			return 1
@@ -133,7 +133,7 @@ func runDump(args, environ []string, stdout, stderr io.Writer) int {
 	})
 }
 
-func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, config.Config, *collector.Collector, *slog.Logger) int) int {
+func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, config.Config, *collector.Collector, *store.Store, *slog.Logger) int) int {
 	flagSet := flag.NewFlagSet("wayout "+command, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
@@ -165,6 +165,15 @@ func withCollector(command string, openStore func(context.Context, string) (*sto
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	newCollector, err := collector.New(ctx, loadedConfig, logger)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0
+		}
+		logger.Error("couldn't start", "error", err)
+		return 1
+	}
+
 	database, err := openStore(ctx, loadedConfig.DataDir)
 	if err != nil {
 		logger.Error("couldn't open the database", "error", err)
@@ -175,13 +184,7 @@ func withCollector(command string, openStore func(context.Context, string) (*sto
 			logger.Error("couldn't close the database", "error", err)
 		}
 	}()
-
-	newCollector, err := collector.New(loadedConfig, database, logger)
-	if err != nil {
-		logger.Error("couldn't start", "error", err)
-		return 1
-	}
-	return use(ctx, loadedConfig, newCollector, logger)
+	return use(ctx, loadedConfig, newCollector, database, logger)
 }
 
 func runSnapshot(args, environ []string, stderr io.Writer) int {
