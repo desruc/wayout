@@ -33,3 +33,42 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 		t.Errorf("route snapshots = %v, want %v", got, want)
 	}
 }
+
+func TestLatestRoutesGiveEachContainersLastRouteInTheRange(t *testing.T) {
+	store := openStore(t, t.TempDir())
+	firstMinute := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
+	for minuteIndex, routeSnapshots := range [][]RouteSnapshot{
+		{{ContainerName: "app-1", Kind: "direct"}, {ContainerName: "vpn-1", Kind: "vpn"}},
+		{{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}},
+		{{ContainerName: "app-1", Kind: "direct"}, {ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"}},
+	} {
+		if err := store.WriteRoutes(t.Context(), firstMinute.Add(time.Duration(minuteIndex)*time.Minute), routeSnapshots); err != nil {
+			t.Fatalf("WriteRoutes: %v", err)
+		}
+	}
+
+	latestRoutes, err := store.LatestRoutes(t.Context(), firstMinute, firstMinute.Add(2*time.Minute))
+	if err != nil {
+		t.Fatalf("LatestRoutes: %v", err)
+	}
+	currentRoutes, err := store.CurrentRoutes(t.Context())
+	if err != nil {
+		t.Fatalf("CurrentRoutes: %v", err)
+	}
+
+	wantLatestRoutes := []ObservedRoute{
+		{ObservedAt: firstMinute.Add(time.Minute), RouteSnapshot: RouteSnapshot{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}},
+		{ObservedAt: firstMinute, RouteSnapshot: RouteSnapshot{ContainerName: "vpn-1", Kind: "vpn"}},
+	}
+	if !slices.Equal(latestRoutes, wantLatestRoutes) {
+		t.Errorf("LatestRoutes =\n%+v\nwant\n%+v", latestRoutes, wantLatestRoutes)
+	}
+	wantCurrentRoutes := []ObservedRoute{
+		{ObservedAt: firstMinute.Add(2 * time.Minute), RouteSnapshot: RouteSnapshot{ContainerName: "app-1", Kind: "direct"}},
+		{ObservedAt: firstMinute.Add(2 * time.Minute), RouteSnapshot: RouteSnapshot{ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"}},
+	}
+	if !slices.Equal(currentRoutes, wantCurrentRoutes) {
+		t.Errorf("CurrentRoutes =\n%+v\nwant\n%+v", currentRoutes, wantCurrentRoutes)
+	}
+}
