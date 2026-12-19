@@ -26,7 +26,7 @@ const (
 	Direct        Kind = "direct"
 	VPN           Kind = "vpn"
 	Proxy         Kind = "proxy"
-	PossibleProxy Kind = "possible proxy"
+	PossibleProxy Kind = "possible_proxy"
 )
 
 type ProxyEndpoint struct {
