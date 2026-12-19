@@ -14,12 +14,12 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 
 	for _, routeSnapshots := range [][]RouteSnapshot{
 		{
-			{ContainerName: "app-1", Kind: "possible_proxy", ProxyAddress: proxyAddress},
+			{ContainerName: "app-1", Kind: "possible_proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"},
 			{ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"},
 			{ContainerName: "vpn-1", Kind: "vpn"},
 		},
 		{
-			{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress},
+			{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-2"},
 		},
 	} {
 		if err := store.WriteRoutes(t.Context(), minuteStart, routeSnapshots); err != nil {
@@ -27,8 +27,8 @@ func TestWriteRoutesKeepsOneRowPerContainerAndMinute(t *testing.T) {
 		}
 	}
 
-	query := "SELECT concat_ws(' ', container.name, observed_at, kind, ifnull(namespace.name, 'null'), ifnull(proxy_address, 'null')) FROM route_snapshots JOIN containers AS container ON container.id = container_id LEFT JOIN containers AS namespace ON namespace.id = namespace_container_id ORDER BY container.name"
-	want := []string{"app-1 1797674640 proxy null 172.18.0.5:8888", "app-2 1797674640 shared_namespace app-1 null", "vpn-1 1797674640 vpn null null"}
+	query := "SELECT concat_ws(' ', container.name, observed_at, kind, ifnull(namespace.name, 'null'), ifnull(proxy_address, 'null'), ifnull(proxy.name, 'null')) FROM route_snapshots JOIN containers AS container ON container.id = container_id LEFT JOIN containers AS namespace ON namespace.id = namespace_container_id LEFT JOIN containers AS proxy ON proxy.id = proxy_container_id ORDER BY container.name"
+	want := []string{"app-1 1797674640 proxy null 172.18.0.5:8888 vpn-2", "app-2 1797674640 shared_namespace app-1 null null", "vpn-1 1797674640 vpn null null null"}
 	if got := queryStrings(t, store, query); !slices.Equal(got, want) {
 		t.Errorf("route snapshots = %v, want %v", got, want)
 	}

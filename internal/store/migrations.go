@@ -2,6 +2,7 @@ package store
 
 var migrations = []string{
 	schemaVersion1,
+	schemaVersion2,
 }
 
 const schemaVersion1 = `
@@ -53,4 +54,8 @@ CREATE TABLE exit_ip_checks (
 	CHECK ((route_kind = 'vpn') = (vpn_container_id IS NOT NULL)),
 	CHECK ((route_kind = 'proxy') = (proxy_address IS NOT NULL))
 ) STRICT;
+`
+
+const schemaVersion2 = `
+ALTER TABLE route_snapshots ADD COLUMN proxy_container_id INTEGER REFERENCES containers (id) CHECK (proxy_container_id IS NULL OR proxy_address IS NOT NULL);
 `

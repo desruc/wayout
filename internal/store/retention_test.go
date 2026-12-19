@@ -13,7 +13,7 @@ var retentionCutoff = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	containerIDs := insertContainers(t, store, "app-1", "vpn-1", "vpn-2", "removed")
+	containerIDs := insertContainers(t, store, "app-1", "app-2", "vpn-1", "vpn-2", "vpn-3", "removed")
 	cutoffSecond := retentionCutoff.Unix()
 	oldSeconds := []int64{cutoffSecond - 3*3600 + 120, cutoffSecond - 3600 - 60, cutoffSecond - 60}
 	recentSeconds := []int64{cutoffSecond, cutoffSecond + 3600}
@@ -22,9 +22,13 @@ func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 		insertMinuteRows(t, store, containerIDs["app-1"], second, "shared_namespace", containerIDs["vpn-1"])
 		execute(t, store, "INSERT INTO exit_ip_checks (checked_at, route_kind, vpn_container_id, exit_address) VALUES (?, 'vpn', ?, '203.0.113.9')", second, containerIDs["vpn-2"])
 	}
+	for _, second := range recentSeconds {
+		execute(t, store, "INSERT INTO route_snapshots (container_id, observed_at, kind, proxy_address, proxy_container_id) VALUES (?, ?, 'proxy', '172.18.0.5:8888', ?)", containerIDs["app-2"], second, containerIDs["vpn-3"])
+	}
 	for _, second := range oldSeconds {
 		insertMinuteRows(t, store, containerIDs["vpn-1"], second, "vpn", nil)
 		insertMinuteRows(t, store, containerIDs["vpn-2"], second, "vpn", nil)
+		insertMinuteRows(t, store, containerIDs["vpn-3"], second, "vpn", nil)
 		insertMinuteRows(t, store, containerIDs["removed"], second, "direct", nil)
 	}
 
@@ -36,10 +40,10 @@ func TestDeleteBeforeKeepsOnlyRecentRowsAndReferencedContainers(t *testing.T) {
 		query string
 		want  []string
 	}{
-		{"SELECT name FROM containers ORDER BY name", []string{"app-1", "vpn-1", "vpn-2"}},
+		{"SELECT name FROM containers ORDER BY name", []string{"app-1", "app-2", "vpn-1", "vpn-2", "vpn-3"}},
 		{"SELECT container_id || '@' || minute FROM traffic_minute ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
 		{"SELECT container_id || '@' || minute FROM connections_minute ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
-		{"SELECT container_id || '@' || observed_at FROM route_snapshots ORDER BY 1", recentRowKeys(containerIDs["app-1"], recentSeconds)},
+		{"SELECT container_id || '@' || observed_at FROM route_snapshots ORDER BY 1", slices.Concat(recentRowKeys(containerIDs["app-1"], recentSeconds), recentRowKeys(containerIDs["app-2"], recentSeconds))},
 		{"SELECT vpn_container_id || '@' || checked_at FROM exit_ip_checks ORDER BY 1", recentRowKeys(containerIDs["vpn-2"], recentSeconds)},
 	} {
 		if got := queryStrings(t, store, check.query); !slices.Equal(got, check.want) {

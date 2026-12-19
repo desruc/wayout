@@ -425,8 +425,9 @@ another container's namespace has no rows of its own, because its
 connections and traffic are the other container's.
 
 For routes, Wayout stores each running container's route every minute:
-direct, VPN, proxy or possible proxy with the proxy's address and port, or
-the name of the container whose namespace it shares. The route comes from
+direct, VPN, proxy or possible proxy with the proxy's address and port and
+the name of the container the proxy is in, or the name of the container
+whose namespace it shares. The route comes from
 the connections seen in the last 15 minutes.
 
 For each exit-IP check, Wayout stores when it ran, whether it was direct or

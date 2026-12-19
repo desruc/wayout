@@ -14,6 +14,7 @@ type RouteSnapshot struct {
 	Kind                   string
 	NamespaceContainerName string
 	ProxyAddress           netip.AddrPort
+	ProxyContainerName     string
 }
 
 func (store *Store) WriteRoutes(ctx context.Context, observedAt time.Time, routeSnapshots []RouteSnapshot) (err error) {
@@ -33,7 +34,7 @@ func (store *Store) WriteRoutes(ctx context.Context, observedAt time.Time, route
 		if err != nil {
 			return err
 		}
-		var namespaceContainerID, proxyAddress any
+		var namespaceContainerID, proxyAddress, proxyContainerID any
 		if routeSnapshot.NamespaceContainerName != "" {
 			if namespaceContainerID, err = lookUpContainerID(ctx, transaction, containerIDs, routeSnapshot.NamespaceContainerName); err != nil {
 				return err
@@ -42,7 +43,12 @@ func (store *Store) WriteRoutes(ctx context.Context, observedAt time.Time, route
 		if routeSnapshot.ProxyAddress.IsValid() {
 			proxyAddress = routeSnapshot.ProxyAddress.String()
 		}
-		if _, err := transaction.ExecContext(ctx, routeInsertion, containerID, observedAt.Unix(), routeSnapshot.Kind, namespaceContainerID, proxyAddress); err != nil {
+		if routeSnapshot.ProxyContainerName != "" {
+			if proxyContainerID, err = lookUpContainerID(ctx, transaction, containerIDs, routeSnapshot.ProxyContainerName); err != nil {
+				return err
+			}
+		}
+		if _, err := transaction.ExecContext(ctx, routeInsertion, containerID, observedAt.Unix(), routeSnapshot.Kind, namespaceContainerID, proxyAddress, proxyContainerID); err != nil {
 			return fmt.Errorf("write the route of container %s: %w", routeSnapshot.ContainerName, err)
 		}
 	}
@@ -50,9 +56,10 @@ func (store *Store) WriteRoutes(ctx context.Context, observedAt time.Time, route
 }
 
 const routeInsertion = `
-INSERT INTO route_snapshots (container_id, observed_at, kind, namespace_container_id, proxy_address)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO route_snapshots (container_id, observed_at, kind, namespace_container_id, proxy_address, proxy_container_id)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (container_id, observed_at) DO UPDATE SET
 	kind = excluded.kind,
 	namespace_container_id = excluded.namespace_container_id,
-	proxy_address = excluded.proxy_address`
+	proxy_address = excluded.proxy_address,
+	proxy_container_id = excluded.proxy_container_id`

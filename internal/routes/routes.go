@@ -91,7 +91,7 @@ func Snapshots(classifiedRoutes []Route) []store.RouteSnapshot {
 	for _, route := range classifiedRoutes {
 		snapshot := store.RouteSnapshot{ContainerName: route.Container, Kind: string(route.Kind)}
 		if route.Proxy != nil {
-			snapshot.ProxyAddress = route.Proxy.Endpoint
+			snapshot.ProxyAddress, snapshot.ProxyContainerName = route.Proxy.Endpoint, route.Proxy.Container
 		}
 		if route.Namespace.Kind == inventory.SharedNamespace {
 			snapshot = store.RouteSnapshot{ContainerName: route.Container, Kind: sharedNamespaceSnapshotKind, NamespaceContainerName: route.Namespace.Owner}
