@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -18,10 +16,10 @@ import (
 	"testing"
 	"testing/quick"
 
-	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/inventory"
+	"github.com/desruc/wayout/internal/snapshot/snapshottest"
 )
 
 const fixtureFolder = "../../testdata/snapshots/server-1"
@@ -326,17 +324,7 @@ func (vpnNamespaceEntry) Generate(random *rand.Rand, _ int) reflect.Value {
 
 func fixtureInventory(t *testing.T) inventory.Inventory {
 	t.Helper()
-	routes := http.NewServeMux()
-	routes.HandleFunc("GET /v1.44/containers/json", func(writer http.ResponseWriter, request *http.Request) {
-		http.ServeFile(writer, request, filepath.Join(fixtureFolder, "docker", "containers.json"))
-	})
-	routes.HandleFunc("GET /v1.44/containers/{id}/json", func(writer http.ResponseWriter, request *http.Request) {
-		http.ServeFile(writer, request, filepath.Join(fixtureFolder, "docker", "containers", filepath.Base(request.PathValue("id"))+".json"))
-	})
-	server := httptest.NewServer(routes)
-	t.Cleanup(server.Close)
-
-	dockerClient := docker.NewClient(config.DockerEndpoint{Network: "tcp", Address: server.Listener.Addr().String()})
+	dockerClient := docker.NewClient(snapshottest.ServeDocker(t, fixtureFolder))
 	fixture, err := inventory.Read(context.Background(), dockerClient, filepath.Join(fixtureFolder, "proc"), discardLogger)
 	if err != nil {
 		t.Fatalf("inventory.Read: %v", err)
