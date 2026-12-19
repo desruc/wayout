@@ -263,10 +263,6 @@ p {
   color: var(--ink-soft);
 }
 
-.notice[hidden] {
-  display: none;
-}
-
 .stale .route-list {
   opacity: 0.55;
 }
