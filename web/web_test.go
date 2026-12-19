@@ -1,0 +1,73 @@
+package web
+
+import (
+	"io/fs"
+	"path"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+var (
+	htmlInsertion = regexp.MustCompile(`\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|DOMParser`)
+	remoteURL     = regexp.MustCompile(`(?i)(https?:)?//[a-z0-9.-]+\.[a-z]{2,}`)
+	pageReference = regexp.MustCompile(`(?:href|src)="([^"]+)"|from "\./([^"]+)"`)
+)
+
+func TestPageInsertsDataOnlyAsText(t *testing.T) {
+	for name, content := range ownFiles(t, ".js") {
+		if match := htmlInsertion.FindString(content); match != "" {
+			t.Errorf("%s uses %s; container names and addresses come from the API, so build elements and set textContent instead", name, match)
+		}
+	}
+}
+
+func TestPageLoadsNothingFromOutsideTheServer(t *testing.T) {
+	for name, content := range ownFiles(t, ".html", ".css", ".js", ".svg") {
+		withoutSVGNamespace := strings.ReplaceAll(content, `xmlns="http://www.w3.org/2000/svg"`, "")
+		if match := remoteURL.FindString(withoutSVGNamespace); match != "" {
+			t.Errorf("%s refers to %s; the page must load everything from Wayout itself", name, match)
+		}
+	}
+}
+
+func TestPageReferencesOnlyFilesItEmbeds(t *testing.T) {
+	for name, content := range ownFiles(t, ".html", ".js") {
+		for _, match := range pageReference.FindAllStringSubmatch(content, -1) {
+			reference := match[1] + match[2]
+			if _, err := fs.Stat(Files(), path.Join(path.Dir(name), reference)); err != nil {
+				t.Errorf("%s refers to %s, which isn't embedded: %v", name, reference, err)
+			}
+		}
+	}
+}
+
+func ownFiles(t *testing.T, extensions ...string) map[string]string {
+	t.Helper()
+	contentsByName := map[string]string{}
+	err := fs.WalkDir(Files(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && name == "vendor" {
+			return fs.SkipDir
+		}
+		for _, extension := range extensions {
+			if !entry.IsDir() && path.Ext(name) == extension {
+				content, err := fs.ReadFile(Files(), name)
+				if err != nil {
+					return err
+				}
+				contentsByName[name] = string(content)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(contentsByName) == 0 {
+		t.Fatalf("no embedded files with %v", extensions)
+	}
+	return contentsByName
+}

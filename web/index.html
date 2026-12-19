@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Wayout</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Wayout</span>
+    </div>
+    <dl class="meta">
+      <div class="meta-item">
+        <dt>Updated</dt>
+        <dd id="updated-at">…</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Database</dt>
+        <dd id="database-size">…</dd>
+      </div>
+    </dl>
+    <fieldset class="range-picker" id="range-picker">
+      <legend class="visually-hidden">Time range</legend>
+      <label><input type="radio" name="range" value="1h"><span>1h</span></label>
+      <label><input type="radio" name="range" value="24h"><span>24h</span></label>
+      <label><input type="radio" name="range" value="7d"><span>7d</span></label>
+      <label><input type="radio" name="range" value="30d"><span>30d</span></label>
+    </fieldset>
+  </div>
+</header>
+
+<main class="page">
+  <p class="notice" id="connection-notice" role="status" hidden></p>
+
+  <section class="routes" aria-labelledby="routes-heading">
+    <div class="section-heading">
+      <h1 id="routes-heading">Ways out</h1>
+      <p>How traffic leaves this server, and the public IP it appears as.</p>
+    </div>
+    <p class="notice notice-quiet" id="empty-notice" hidden>
+      Nothing recorded yet. Wayout writes its first minute within a minute of starting, and VPN containers appear here then.
+    </p>
+    <ol class="route-list" id="route-list" aria-live="polite"></ol>
+  </section>
+</main>
+
+<noscript><p class="notice">This page needs JavaScript to show what Wayout recorded.</p></noscript>
+</body>
+</html>
