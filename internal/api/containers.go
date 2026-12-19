@@ -10,10 +10,7 @@ import (
 	"github.com/desruc/wayout/internal/store"
 )
 
-const (
-	defaultRange          = 24 * time.Hour
-	topDestinationsPerRow = 5
-)
+const topDestinationsPerRow = 5
 
 type containerRows struct {
 	From       time.Time      `json:"from"`
@@ -52,8 +49,12 @@ type destination struct {
 }
 
 func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *http.Request) {
-	to := endpoints.now().UTC().Truncate(time.Minute)
-	from := to.Add(-defaultRange)
+	requestedRange, err := endpoints.requestedRange(request)
+	if err != nil {
+		endpoints.writeError(writer, http.StatusBadRequest, err.Error())
+		return
+	}
+	from, to := requestedRange.from, requestedRange.to
 
 	latestRoutes, err := endpoints.store.LatestRoutes(request.Context(), from, to)
 	if err != nil {
