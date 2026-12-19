@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -259,7 +260,7 @@ func TestRunRefusesToStartWhenNoContainersFilesCanBeRead(t *testing.T) {
 			return aggregate.Sample{Time: time.Now()}, nil
 		}))
 		collector.readInventory = func(context.Context) (inventory.Inventory, error) {
-			return inventory.Inventory{UnreadableContainerNames: []string{vpnContainer.Name, proxyClient.Name}}, nil
+			return inventory.Inventory{UnreadableContainers: []inventory.UnreadableContainer{{Name: vpnContainer.Name, PID: vpnContainer.PID}, {Name: proxyClient.Name, PID: proxyClient.PID}}}, nil
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
@@ -287,6 +288,33 @@ func TestRunStopsWithoutErrorWhenStoppedWhileStarting(t *testing.T) {
 
 		if err := collector.Run(ctx); err != nil {
 			t.Errorf("Run stopped while reading the first containers = %v, want nil", err)
+		}
+	})
+}
+
+func TestRunWarnsAboutAContainerThatStoppedBeforeARefreshReadIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database, _ := openStore(t)
+		var logs bytes.Buffer
+		collector := testCollector(database, sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+			return aggregate.Sample{Time: time.Now()}, nil
+		}))
+		collector.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		collector.readInventory = func(context.Context) (inventory.Inventory, error) {
+			return inventory.Inventory{
+				Containers:           []inventory.Container{vpnContainer},
+				UnreadableContainers: []inventory.UnreadableContainer{{Name: proxyClient.Name, PID: proxyClient.PID}},
+			}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+
+		if err := collector.Run(ctx); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+
+		if want := `msg="skipped a container that stopped while Wayout read it" container=app-1 pid=200`; !strings.Contains(logs.String(), want) {
+			t.Errorf("logs = %s\nwant them to contain %s", logs.String(), want)
 		}
 	})
 }

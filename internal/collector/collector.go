@@ -227,7 +227,7 @@ func (collection *collection) readFirstInventory(ctx context.Context) error {
 	if err := collection.refreshInventory(ctx); err != nil {
 		return err
 	}
-	if len(collection.inventory.UnreadableContainerNames) > 0 && !slices.ContainsFunc(collection.inventory.Containers, func(container inventory.Container) bool {
+	if len(collection.inventory.UnreadableContainers) > 0 && !slices.ContainsFunc(collection.inventory.Containers, func(container inventory.Container) bool {
 		return container.Namespace.Kind != inventory.HostNamespace
 	}) {
 		return errors.New("can't read the network files of any running container under WAYOUT_PROC_ROOT, so Wayout would see only the host; run Wayout with --pid=host, and check that WAYOUT_PROC_ROOT is the host's /proc")
@@ -240,8 +240,15 @@ func (collection *collection) refreshInventory(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the running containers: %w", err)
 	}
+	collection.logUnreadableContainers(containerInventory)
 	collection.inventory = containerInventory
 	return nil
+}
+
+func (collector *Collector) logUnreadableContainers(containerInventory inventory.Inventory) {
+	for _, container := range containerInventory.UnreadableContainers {
+		collector.logger.Warn("skipped a container that stopped while Wayout read it", "container", container.Name, "pid", container.PID)
+	}
 }
 
 func (collection *collection) sample() {

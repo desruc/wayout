@@ -16,8 +16,13 @@ import (
 )
 
 type Inventory struct {
-	Containers               []Container
-	UnreadableContainerNames []string
+	Containers           []Container
+	UnreadableContainers []UnreadableContainer
+}
+
+type UnreadableContainer struct {
+	Name string
+	PID  int
 }
 
 type Container struct {
@@ -51,7 +56,7 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 	}
 
 	var containers []Container
-	var unreadableContainerNames []string
+	var unreadableContainers []UnreadableContainer
 	for _, runningContainer := range runningContainers {
 		container := Container{
 			ID:               runningContainer.ID,
@@ -68,8 +73,7 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 		if container.Namespace.Kind != HostNamespace {
 			container.Interfaces, err = readInterfaceNames(procRoot, container.PID)
 			if errors.Is(err, fs.ErrNotExist) {
-				logger.Warn("skipped a container that stopped while Wayout read it", "container", container.Name, "pid", container.PID, "error", err)
-				unreadableContainerNames = append(unreadableContainerNames, container.Name)
+				unreadableContainers = append(unreadableContainers, UnreadableContainer{Name: container.Name, PID: container.PID})
 				continue
 			}
 			if err != nil {
@@ -86,7 +90,7 @@ func Read(ctx context.Context, dockerClient *docker.Client, procRoot string, log
 	if err := requireDistinctPIDs(containers); err != nil {
 		return Inventory{}, err
 	}
-	return Inventory{Containers: separateUnconfirmedSharers(containers, logger), UnreadableContainerNames: unreadableContainerNames}, nil
+	return Inventory{Containers: separateUnconfirmedSharers(containers, logger), UnreadableContainers: unreadableContainers}, nil
 }
 
 func (container Container) IsVPN() bool {
