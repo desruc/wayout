@@ -48,6 +48,12 @@ address and leave out the socket mount. [What Wayout
 touches](docs/what-wayout-touches.md#docker-api-endpoints) lists what the
 proxy needs to allow.
 
+Once it's running, `http://<server>:3020/healthz` answers
+`{"status":"ok"}`. There's no login, so keep the port on your LAN, and put
+a reverse proxy that adds one in front of it before you expose it further.
+[What Wayout touches](docs/what-wayout-touches.md#listening-port) lists what
+the port serves.
+
 ### Settings
 
 Wayout is configured by environment variables only, set with `-e` on
@@ -56,6 +62,7 @@ variable is unknown.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `WAYOUT_LISTEN` | `:3020` | Address and port to serve the page and API on. `:3020` is every address on port 3020. |
 | `WAYOUT_DATA_DIR` | `/data` | Folder for the database. It must already exist. |
 | `WAYOUT_PROC_ROOT` | `/proc` | The host's `/proc`, as Wayout sees it. |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker API address, `unix://` or `tcp://`. |
