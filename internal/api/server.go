@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/store"
 )
 
 const (
@@ -22,14 +25,14 @@ type Server struct {
 	logger     *slog.Logger
 }
 
-func Listen(address string, logger *slog.Logger) (*Server, error) {
-	listener, err := net.Listen("tcp", address)
+func Listen(settings config.Config, database *store.Store, logger *slog.Logger) (*Server, error) {
+	listener, err := net.Listen("tcp", settings.Listen)
 	if err != nil {
 		return nil, fmt.Errorf("can't serve the page and API, so Wayout won't start collecting without them; set WAYOUT_LISTEN to a free port: %w", err)
 	}
 	return &Server{
 		httpServer: &http.Server{
-			Handler:           newHandler(logger),
+			Handler:           newHandler(endpoints{store: database, exitIPCheck: settings.ExitIPCheck, now: time.Now, logger: logger}),
 			ReadHeaderTimeout: readHeaderTimeout,
 			IdleTimeout:       idleTimeout,
 			// net/http's own error lines, such as a handler panic, name the
@@ -66,15 +69,19 @@ func (server *Server) Serve(ctx context.Context) error {
 	return nil
 }
 
-func newHandler(logger *slog.Logger) http.Handler {
-	endpoints := endpoints{logger: logger}
+func newHandler(endpoints endpoints) http.Handler {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /healthz", endpoints.serveHealth)
+	routes.HandleFunc("GET /api/summary", endpoints.serveSummary)
+	routes.HandleFunc("GET /api/containers", endpoints.serveContainers)
 	return endpoints.allowOnlyReads(routes)
 }
 
 type endpoints struct {
-	logger *slog.Logger
+	store       *store.Store
+	exitIPCheck bool
+	now         func() time.Time
+	logger      *slog.Logger
 }
 
 type health struct {

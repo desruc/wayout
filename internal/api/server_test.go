@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/logging"
 )
 
@@ -31,7 +32,7 @@ func TestHandlerAnswersOnlyReads(t *testing.T) {
 		t.Run(test.method, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 
-			newHandler(discardLogger).ServeHTTP(recorder, httptest.NewRequest(test.method, "/healthz", nil))
+			newHandler(endpoints{logger: discardLogger}).ServeHTTP(recorder, httptest.NewRequest(test.method, "/healthz", nil))
 
 			if recorder.Code != test.wantStatus {
 				t.Errorf("status = %d, want %d", recorder.Code, test.wantStatus)
@@ -56,7 +57,7 @@ func TestListenFailsWhenThePortIsTaken(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = takenListener.Close() })
 
-	_, err = Listen(takenListener.Addr().String(), discardLogger)
+	_, err = Listen(config.Config{Listen: takenListener.Addr().String()}, nil, discardLogger)
 
 	if err == nil || !strings.Contains(err.Error(), "set WAYOUT_LISTEN to a free port") {
 		t.Errorf("error = %v, want one that says to set WAYOUT_LISTEN", err)
@@ -64,7 +65,7 @@ func TestListenFailsWhenThePortIsTaken(t *testing.T) {
 }
 
 func TestServeFinishesRunningRequestsWhenStopped(t *testing.T) {
-	server, err := Listen("127.0.0.1:0", discardLogger)
+	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, discardLogger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestServeFinishesRunningRequestsWhenStopped(t *testing.T) {
 
 func TestServeLogsHTTPErrorsWithoutTheClientAddress(t *testing.T) {
 	var output bytes.Buffer
-	server, err := Listen("127.0.0.1:0", logging.New(&output, slog.LevelInfo))
+	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, logging.New(&output, slog.LevelInfo))
 	if err != nil {
 		t.Fatal(err)
 	}

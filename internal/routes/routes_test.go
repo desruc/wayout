@@ -16,6 +16,7 @@ import (
 	"github.com/desruc/wayout/internal/inventory"
 	"github.com/desruc/wayout/internal/probe"
 	"github.com/desruc/wayout/internal/snapshot/snapshottest"
+	"github.com/desruc/wayout/internal/store"
 )
 
 const fixtureFolder = "../../testdata/snapshots/server-1"
@@ -273,6 +274,30 @@ func TestExitIPRoutesCheckEachVerifiedProxyOnce(t *testing.T) {
 	}
 	if want := []exitip.Route{exitip.DirectRoute(), httpRoute}; !slices.Equal(got, want) {
 		t.Errorf("ExitIPRoutes = %+v, want the direct route and one route through %v", got, httpEndpoint)
+	}
+}
+
+func TestSnapshotsRecordTheProxyAndTheSharedNamespaceOrHostNetwork(t *testing.T) {
+	proxyEndpoint := netip.MustParseAddrPort("172.18.0.3:8888")
+	classifiedRoutes := Classify(testInventory, []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, proxyEndpoint.String())}, map[netip.AddrPort]probe.Result{
+		proxyEndpoint: {Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolHTTP},
+	})
+
+	got, err := Snapshots(classifiedRoutes)
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+
+	want := []store.RouteSnapshot{
+		{ContainerName: "vpn-1", Kind: "vpn"},
+		{ContainerName: "app-1", Kind: "proxy", ProxyAddress: proxyEndpoint, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy_needs_password"},
+		{ContainerName: "app-2", Kind: "shared_namespace", NamespaceContainerName: "app-1"},
+		{ContainerName: "app-3", Kind: "shared_namespace", NamespaceContainerName: "vpn-1"},
+		{ContainerName: "app-4", Kind: "shared_namespace", NamespaceContainerName: "(host)"},
+		{ContainerName: "app-5", Kind: "direct"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Snapshots =\n%+v\nwant\n%+v", got, want)
 	}
 }
 

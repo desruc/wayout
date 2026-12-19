@@ -38,6 +38,7 @@ WHERE NOT EXISTS (SELECT 1 FROM connections_minute WHERE container_id = containe
 	AND NOT EXISTS (SELECT 1 FROM traffic_minute WHERE container_id = containers.id)
 	AND NOT EXISTS (SELECT 1 FROM route_snapshots WHERE container_id = containers.id)
 	AND id NOT IN (SELECT namespace_container_id FROM route_snapshots WHERE namespace_container_id IS NOT NULL)
+	AND id NOT IN (SELECT proxy_container_id FROM route_snapshots WHERE proxy_container_id IS NOT NULL)
 	AND id NOT IN (SELECT vpn_container_id FROM exit_ip_checks WHERE vpn_container_id IS NOT NULL)`
 
 func (store *Store) DeleteBefore(ctx context.Context, cutoff time.Time) error {
