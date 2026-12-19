@@ -227,6 +227,21 @@ func TestReadSkipsContainersWhoseInitPIDChangedWhileItWasRead(t *testing.T) {
 	}
 }
 
+func TestReadKeepsProxyEnvironment(t *testing.T) {
+	procRoot := t.TempDir()
+	writeNetDev(t, procRoot, 100, "lo", "eth0")
+	container := dockerContainer(1, "app-1", "bridge", 100)
+	container.ProxyEnvironment = docker.ProxyEnvironment{HTTPProxy: "http://172.18.0.3:8888"}
+
+	inventory, err := Read(context.Background(), fakeDockerClient(t, []docker.Container{container}, nil), procRoot, discardLogger)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if got := findContainer(t, inventory, "app-1").ProxyEnvironment; got != container.ProxyEnvironment {
+		t.Errorf("proxy environment = %+v, want %+v", got, container.ProxyEnvironment)
+	}
+}
+
 func TestReadFailsWhenTwoContainersKeepTheSameInitPID(t *testing.T) {
 	procRoot := t.TempDir()
 	writeNetDev(t, procRoot, 100, "lo", "eth0")
