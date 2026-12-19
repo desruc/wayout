@@ -1,17 +1,21 @@
 package store
 
 import (
-	"maps"
+	"cmp"
+	"fmt"
+	"math/rand/v2"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/desruc/wayout/internal/conntrack"
+	"github.com/desruc/wayout/internal/ipclass"
 )
 
-func TestTopDestinationsRankEachContainersDestinationsInTheRange(t *testing.T) {
+func TestSummariseDestinationsRanksEachContainersDestinationsInTheRange(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	firstMinute := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	for minuteIndex, destinations := range [][]Destination{
@@ -26,6 +30,7 @@ func TestTopDestinationsRankEachContainersDestinationsInTheRange(t *testing.T) {
 		},
 		{
 			tcpDestination("app-1", "198.51.100.3:443", 9),
+			tcpDestination("app-2", "198.51.100.3:443", 9),
 		},
 	} {
 		if err := store.WriteMinute(t.Context(), Minute{Start: firstMinute.Add(time.Duration(minuteIndex) * time.Minute), Destinations: destinations}); err != nil {
@@ -33,28 +38,31 @@ func TestTopDestinationsRankEachContainersDestinationsInTheRange(t *testing.T) {
 		}
 	}
 
-	got, err := store.TopDestinations(t.Context(), firstMinute, firstMinute.Add(2*time.Minute), 2)
+	got, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(2*time.Minute), 2)
 	if err != nil {
-		t.Fatalf("TopDestinations: %v", err)
+		t.Fatalf("SummariseDestinations: %v", err)
 	}
 
-	want := []Destination{
-		tcpDestination("(host)", "203.0.113.1:443", 1),
-		tcpDestination("app-1", "198.51.100.1:443", 5),
-		tcpDestination("app-1", "198.51.100.2:443", 3),
+	want := []DestinationSummary{
+		{ContainerName: "(host)", TopDestinations: []Destination{tcpDestination("(host)", "203.0.113.1:443", 1)}, DestinationCount: 1, ConnectionMinutes: 1},
+		{
+			ContainerName:     "app-1",
+			TopDestinations:   []Destination{tcpDestination("app-1", "198.51.100.1:443", 5), tcpDestination("app-1", "198.51.100.2:443", 3)},
+			DestinationCount:  3,
+			ConnectionMinutes: 10,
+		},
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("TopDestinations =\n%+v\nwant\n%+v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SummariseDestinations =\n%+v\nwant\n%+v", got, want)
 	}
 }
 
-func TestBypassDestinationCountsCountEachPublicDestinationReachedWhileRoutedThroughAProxy(t *testing.T) {
+func TestSummariseDestinationsCountsEachPublicDestinationReachedWhileRoutedThroughAProxy(t *testing.T) {
 	store := openStore(t, t.TempDir())
 	firstMinute := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
 	publicDestinationsByMinute := [][]string{{"198.51.100.1:443"}, {"198.51.100.1:443", "198.51.100.1:8443"}, {"198.51.100.2:443"}}
 	for minuteIndex, routeKind := range []string{"proxy", "possible_proxy", "direct"} {
-		minuteStart := firstMinute.Add(time.Duration(minuteIndex) * time.Minute)
 		routeSnapshot := RouteSnapshot{ContainerName: "app-1", Kind: routeKind}
 		if routeKind != "direct" {
 			routeSnapshot.ProxyAddress, routeSnapshot.ProxyContainerName = proxyAddress, "vpn-1"
@@ -67,26 +75,114 @@ func TestBypassDestinationCountsCountEachPublicDestinationReachedWhileRoutedThro
 		for _, publicDestination := range publicDestinationsByMinute[minuteIndex] {
 			destinations = append(destinations, tcpDestination("app-1", publicDestination, 60))
 		}
-		if err := store.WriteMinute(t.Context(), Minute{Start: minuteStart, Routes: []RouteSnapshot{routeSnapshot, {ContainerName: "app-2", Kind: "direct"}}, Destinations: destinations}); err != nil {
+		minute := Minute{
+			Start:        firstMinute.Add(time.Duration(minuteIndex) * time.Minute),
+			Routes:       []RouteSnapshot{routeSnapshot, {ContainerName: "app-2", Kind: "direct"}},
+			Destinations: destinations,
+		}
+		if err := store.WriteMinute(t.Context(), minute); err != nil {
 			t.Fatalf("WriteMinute: %v", err)
 		}
 	}
 
-	got, err := store.BypassDestinationCounts(t.Context(), firstMinute, firstMinute.Add(3*time.Minute))
+	summaries, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(3*time.Minute), 1)
 	if err != nil {
-		t.Fatalf("BypassDestinationCounts: %v", err)
+		t.Fatalf("SummariseDestinations: %v", err)
 	}
 
-	if want := map[string]int{"app-1": 2}; !maps.Equal(got, want) {
-		t.Errorf("BypassDestinationCounts = %v, want %v: the two public destinations in the proxied minutes, each once however many connections and minutes it had, and not the proxy, the LAN, the direct minute or the direct container", got, want)
+	got := map[string]int{}
+	for _, summary := range summaries {
+		got[summary.ContainerName] = summary.BypassDestinations
+	}
+	if want := map[string]int{"app-1": 2, "app-2": 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("bypass destinations = %v, want %v: the two public destinations in the proxied minutes, each once however many connections and minutes it had, and not the proxy, the LAN, the direct minute or the direct container", got, want)
+	}
+}
+
+func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *testing.T) {
+	store := openStore(t, t.TempDir())
+	random := rand.New(rand.NewPCG(1, 2))
+	firstMinute := time.Date(2026, 12, 14, 21, 0, 0, 0, time.UTC)
+	const minuteCount = 4 * 24 * 60
+	addresses := []string{"198.51.100.1:443", "198.51.100.2:443", "192.168.1.1:53", "172.18.0.5:8888", "203.0.113.9:51820"}
+	var written []Minute
+	for minuteIndex := 0; minuteIndex < minuteCount; minuteIndex += 1 + random.IntN(90) {
+		minute := Minute{Start: firstMinute.Add(time.Duration(minuteIndex) * time.Minute)}
+		for _, containerName := range []string{"app-1", "app-2"} {
+			routeKind := []string{"direct", "proxy", "possible_proxy"}[random.IntN(3)]
+			routeSnapshot := RouteSnapshot{ContainerName: containerName, Kind: routeKind}
+			if routeKind != "direct" {
+				routeSnapshot.ProxyAddress = netip.MustParseAddrPort("172.18.0.5:8888")
+			}
+			minute.Routes = append(minute.Routes, routeSnapshot)
+			for _, address := range addresses {
+				if random.IntN(2) == 0 {
+					minute.Destinations = append(minute.Destinations, tcpDestination(containerName, address, 1+random.IntN(3)))
+				}
+			}
+		}
+		if err := store.WriteMinute(t.Context(), minute); err != nil {
+			t.Fatalf("WriteMinute: %v", err)
+		}
+		written = append(written, minute)
+	}
+	lastMinute := firstMinute.Add(minuteCount * time.Minute)
+
+	checkRandomRanges := func(t *testing.T, earliest time.Time, minutes []Minute) {
+		t.Helper()
+		for range 40 {
+			from := earliest.Add(time.Duration(random.Int64N(int64(lastMinute.Sub(earliest)))))
+			to := from.Add(time.Duration(random.Int64N(int64(lastMinute.Sub(from)) + 1)))
+			if random.IntN(4) == 0 {
+				from = from.Truncate(24 * time.Hour)
+			}
+			got, err := store.SummariseDestinations(t.Context(), from, to, 3)
+			if err != nil {
+				t.Fatalf("SummariseDestinations: %v", err)
+			}
+			if want := summariseMinutes(minutes, from, to, 3); !reflect.DeepEqual(got, want) {
+				t.Fatalf("SummariseDestinations from %v to %v =\n%+v\nwant the totals of the minutes in it\n%+v", from, to, got, want)
+			}
+		}
+	}
+
+	checkRandomRanges(t, firstMinute, written)
+
+	cutoff := firstMinute.Add(30*time.Hour + 17*time.Minute)
+	if err := store.DeleteBefore(t.Context(), cutoff); err != nil {
+		t.Fatalf("DeleteBefore: %v", err)
+	}
+	checkRandomRanges(t, firstMinute, slices.DeleteFunc(written, func(minute Minute) bool { return minute.Start.Before(cutoff) }))
+}
+
+func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
+	dataDir := t.TempDir()
+	store := openStore(t, dataDir)
+	execute(t, store, "DROP TABLE connections_day")
+	execute(t, store, "PRAGMA user_version = 2")
+	containerID := insertContainers(t, store, "app-1")["app-1"]
+	day := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC).Unix()
+	for _, minuteSecond := range []int64{day, day + 60, day + 86340, day + 86400} {
+		execute(t, store, "INSERT INTO connections_minute VALUES (?, ?, 'tcp', '198.51.100.7', 443, 2, NULL)", containerID, minuteSecond)
+	}
+	execute(t, store, "INSERT INTO route_snapshots (container_id, observed_at, kind, proxy_address) VALUES (?, ?, 'proxy', '172.18.0.5:8888')", containerID, day+60)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	migratedStore := openStore(t, dataDir)
+
+	want := []string{fmt.Sprintf("%d tcp 198.51.100.7 443 6 2", day), fmt.Sprintf("%d tcp 198.51.100.7 443 2 0", day+86400)}
+	if got := queryStrings(t, migratedStore, "SELECT concat_ws(' ', day, protocol, destination_address, destination_port, connection_minutes, proxied_connection_minutes) FROM connections_day ORDER BY day"); !slices.Equal(got, want) {
+		t.Errorf("connections_day = %v, want %v", got, want)
 	}
 }
 
 func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	largeTables := []string{"connections_minute", "route_snapshots"}
+	largeTables := []string{"connections_minute", "connections_day", "route_snapshots"}
 
-	for _, query := range []string{currentRoutesQuery, latestRoutesQuery, destinationsInRangeQuery, proxiedDestinationsQuery} {
+	for _, query := range []string{currentRoutesQuery, latestRoutesQuery, connectionsInRangeQuery, proxiedMinutesQuery, dayTotalsQuery} {
 		for _, planStep := range queryPlan(t, store, query) {
 			for _, table := range largeTables {
 				if strings.HasPrefix(planStep, "SCAN "+table) {
@@ -94,7 +190,7 @@ func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 				}
 			}
 			if planStep == "USE TEMP B-TREE FOR GROUP BY" {
-				t.Errorf("query plan for %q has %q, which sorts every row in the range in memory (temp_store is MEMORY): about 1.4 GiB for 30 days on a large database; add up in Go, or use DISTINCT, which keeps only distinct rows", query, planStep)
+				t.Errorf("query plan for %q has %q, which sorts every row in the range in memory (temp_store is MEMORY): about 1.4 GiB for 30 days on a large database; add up in Go, or group in the order of the primary key", query, planStep)
 			}
 		}
 	}
@@ -103,12 +199,49 @@ func TestReadQueriesSeekEachContainerInsteadOfScanning(t *testing.T) {
 			t.Errorf("query plan for %q = %q, want each container's route looked up by its minute; keep the CROSS JOIN, which makes SQLite go through the containers first instead of every route", routeQuery, planSteps)
 		}
 	}
-	if planSteps := queryPlan(t, store, destinationsInRangeQuery); !slices.Contains(planSteps, "SEARCH connection USING PRIMARY KEY (container_id=? AND minute>? AND minute<?)") {
-		t.Errorf("query plan for the destinations in a range = %q, want each container's connections looked up by its minutes; keep the CROSS JOIN, which makes SQLite go through the containers first instead of every connection", planSteps)
+}
+
+func summariseMinutes(minutes []Minute, from, to time.Time, topDestinationLimit int) []DestinationSummary {
+	type key struct {
+		containerName string
+		protocol      conntrack.Protocol
+		address       netip.AddrPort
 	}
-	if planSteps := queryPlan(t, store, proxiedDestinationsQuery); !slices.Contains(planSteps, "SEARCH connection USING PRIMARY KEY (container_id=? AND minute=?)") {
-		t.Errorf("query plan for the bypass destinations = %q, want connections looked up by container and minute; keep the CROSS JOIN, which makes SQLite read the proxied minutes from route_snapshots first instead of every connection in the range", planSteps)
+	connectionMinutes, proxied := map[key]int{}, map[key]bool{}
+	for _, minute := range minutes {
+		if minute.Start.Before(from) || !minute.Start.Before(to) {
+			continue
+		}
+		for _, destination := range minute.Destinations {
+			destinationKey := key{destination.ContainerName, destination.Protocol, destination.Address}
+			connectionMinutes[destinationKey] += destination.ConnectionCount
+			for _, route := range minute.Routes {
+				proxied[destinationKey] = proxied[destinationKey] || route.ContainerName == destination.ContainerName && route.Kind != "direct"
+			}
+		}
 	}
+	summariesByContainer := map[string]*DestinationSummary{}
+	for destinationKey, count := range connectionMinutes {
+		summary, found := summariesByContainer[destinationKey.containerName]
+		if !found {
+			summary = &DestinationSummary{ContainerName: destinationKey.containerName}
+			summariesByContainer[destinationKey.containerName] = summary
+		}
+		summary.DestinationCount++
+		summary.ConnectionMinutes += count
+		if proxied[destinationKey] && ipclass.IsPublic(destinationKey.address.Addr()) {
+			summary.BypassDestinations++
+		}
+		summary.TopDestinations = append(summary.TopDestinations, Destination{ContainerName: destinationKey.containerName, Protocol: destinationKey.protocol, Address: destinationKey.address, ConnectionCount: count})
+	}
+	var summaries []DestinationSummary
+	for _, summary := range summariesByContainer {
+		slices.SortFunc(summary.TopDestinations, compareByConnectionCount)
+		summary.TopDestinations = summary.TopDestinations[:min(topDestinationLimit, len(summary.TopDestinations))]
+		summaries = append(summaries, *summary)
+	}
+	slices.SortFunc(summaries, func(a, b DestinationSummary) int { return cmp.Compare(a.ContainerName, b.ContainerName) })
+	return summaries
 }
 
 func tcpDestination(containerName, address string, connectionCount int) Destination {

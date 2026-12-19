@@ -3,6 +3,7 @@ package store
 var migrations = []string{
 	schemaVersion1,
 	schemaVersion2,
+	schemaVersion3,
 }
 
 const schemaVersion1 = `
@@ -60,3 +61,20 @@ const schemaVersion2 = `
 ALTER TABLE route_snapshots ADD COLUMN proxy_container_id INTEGER REFERENCES containers (id) CHECK (proxy_container_id IS NULL OR proxy_address IS NOT NULL);
 ALTER TABLE route_snapshots ADD COLUMN proxy_verdict TEXT CHECK (proxy_verdict IS NULL OR (kind = 'proxy' AND proxy_verdict IN ('proxy', 'proxy_needs_password', 'proxy_check_failed')));
 `
+
+const schemaVersion3 = `
+CREATE TABLE connections_day (
+	container_id               INTEGER NOT NULL REFERENCES containers (id),
+	protocol                   TEXT NOT NULL CHECK (protocol IN ('tcp', 'udp', 'icmp')),
+	destination_address        TEXT NOT NULL,
+	destination_port           INTEGER NOT NULL,
+	day                        INTEGER NOT NULL CHECK (day % 86400 = 0),
+	connection_minutes         INTEGER NOT NULL CHECK (connection_minutes > 0),
+	proxied_connection_minutes INTEGER NOT NULL CHECK (proxied_connection_minutes BETWEEN 0 AND connection_minutes),
+	PRIMARY KEY (container_id, protocol, destination_address, destination_port, day)
+) STRICT, WITHOUT ROWID;
+` + dayTotalsFromMinutes +
+	// An INSERT from a SELECT with a join needs a WHERE clause before ON
+	// CONFLICT: https://sqlite.org/lang_upsert.html#parsing_ambiguity
+	`
+WHERE true` + dayTotalsUpsert

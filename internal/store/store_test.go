@@ -19,7 +19,7 @@ func TestOpenMigratesEmptyDatabase(t *testing.T) {
 		t.Errorf("schema version = %d, want %d", version, len(migrations))
 	}
 
-	wantTables := []string{"connections_minute", "containers", "exit_ip_checks", "route_snapshots", "traffic_minute"}
+	wantTables := []string{"connections_day", "connections_minute", "containers", "exit_ip_checks", "route_snapshots", "traffic_minute"}
 	if tables := tableNames(t, store); !slices.Equal(tables, wantTables) {
 		t.Errorf("tables = %v, want %v", tables, wantTables)
 	}

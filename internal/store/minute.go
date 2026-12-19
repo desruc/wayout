@@ -68,13 +68,29 @@ func (store *Store) WriteMinute(ctx context.Context, minute Minute) (err error) 
 			return fmt.Errorf("write the traffic of container %s: %w", traffic.ContainerName, err)
 		}
 	}
+	proxiedContainerIDs := map[int64]bool{}
 	for _, destination := range minute.Destinations {
 		containerID, err := lookUpContainerID(ctx, transaction, containerIDs, destination.ContainerName)
 		if err != nil {
 			return err
 		}
-		if _, err := transaction.ExecContext(ctx, destinationInsertion, containerID, minuteSecond, string(destination.Protocol), destination.Address.Addr().String(), destination.Address.Port(), destination.ConnectionCount); err != nil {
+		proxied, looked := proxiedContainerIDs[containerID]
+		if !looked {
+			if err := transaction.QueryRowContext(ctx, proxiedMinuteQuery, containerID, minuteSecond).Scan(&proxied); err != nil {
+				return fmt.Errorf("look up the route of container %s: %w", destination.ContainerName, err)
+			}
+			proxiedContainerIDs[containerID] = proxied
+		}
+		address, port := destination.Address.Addr().String(), destination.Address.Port()
+		if _, err := transaction.ExecContext(ctx, destinationInsertion, containerID, minuteSecond, string(destination.Protocol), address, port, destination.ConnectionCount); err != nil {
 			return fmt.Errorf("write a destination of container %s: %w", destination.ContainerName, err)
+		}
+		proxiedConnectionCount := 0
+		if proxied {
+			proxiedConnectionCount = destination.ConnectionCount
+		}
+		if _, err := transaction.ExecContext(ctx, dayTotalsInsertion, containerID, string(destination.Protocol), address, port, minuteSecond-minuteSecond%secondsPerDay, destination.ConnectionCount, proxiedConnectionCount); err != nil {
+			return fmt.Errorf("add a destination of container %s to its day: %w", destination.ContainerName, err)
 		}
 	}
 	return transaction.Commit()
@@ -94,6 +110,26 @@ INSERT INTO connections_minute (container_id, minute, protocol, destination_addr
 VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (container_id, minute, protocol, destination_address, destination_port) DO UPDATE SET
 	connection_count = connection_count + excluded.connection_count`
+
+const proxiedMinuteQuery = "SELECT EXISTS (SELECT 1 FROM route_snapshots WHERE container_id = ? AND observed_at = ? AND kind IN ('proxy', 'possible_proxy'))"
+
+const secondsPerDay = int64(24 * time.Hour / time.Second)
+
+const dayTotalsInsertion = `
+INSERT INTO connections_day (container_id, protocol, destination_address, destination_port, day, connection_minutes, proxied_connection_minutes)
+VALUES (?, ?, ?, ?, ?, ?, ?)` + dayTotalsUpsert
+
+const dayTotalsFromMinutes = `
+INSERT INTO connections_day (container_id, protocol, destination_address, destination_port, day, connection_minutes, proxied_connection_minutes)
+SELECT connection.container_id, connection.protocol, connection.destination_address, connection.destination_port, connection.minute - connection.minute % 86400,
+	connection.connection_count, CASE WHEN route.kind IN ('proxy', 'possible_proxy') THEN connection.connection_count ELSE 0 END
+FROM connections_minute AS connection
+LEFT JOIN route_snapshots AS route ON route.container_id = connection.container_id AND route.observed_at = connection.minute`
+
+const dayTotalsUpsert = `
+ON CONFLICT (container_id, protocol, destination_address, destination_port, day) DO UPDATE SET
+	connection_minutes = connection_minutes + excluded.connection_minutes,
+	proxied_connection_minutes = proxied_connection_minutes + excluded.proxied_connection_minutes`
 
 func lookUpContainerID(ctx context.Context, transaction *sql.Tx, containerIDs map[string]int64, containerName string) (int64, error) {
 	if containerID, found := containerIDs[containerName]; found {

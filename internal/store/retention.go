@@ -32,9 +32,15 @@ SELECT min(oldest) FROM (
 	SELECT min(checked_at) FROM exit_ip_checks
 )`
 
+const expiredDaysDeletion = "DELETE FROM connections_day WHERE container_id IN (SELECT id FROM containers) AND day < ?"
+
+const dayTotalsRebuild = dayTotalsFromMinutes + `
+WHERE connection.container_id IN (SELECT id FROM containers) AND connection.minute >= ? AND connection.minute < ?` + dayTotalsUpsert
+
 const unreferencedContainersDeletion = `
 DELETE FROM containers
 WHERE NOT EXISTS (SELECT 1 FROM connections_minute WHERE container_id = containers.id)
+	AND NOT EXISTS (SELECT 1 FROM connections_day WHERE container_id = containers.id)
 	AND NOT EXISTS (SELECT 1 FROM traffic_minute WHERE container_id = containers.id)
 	AND NOT EXISTS (SELECT 1 FROM route_snapshots WHERE container_id = containers.id)
 	AND id NOT IN (SELECT namespace_container_id FROM route_snapshots WHERE namespace_container_id IS NOT NULL)
@@ -56,6 +62,10 @@ func (store *Store) DeleteBefore(ctx context.Context, cutoff time.Time) error {
 		if err := store.deleteRowsBefore(ctx, windowEndSecond); err != nil {
 			return fmt.Errorf("delete rows before %s: %w", time.Unix(windowEndSecond, 0).UTC().Format(time.RFC3339), err)
 		}
+	}
+
+	if err := store.deleteExpiredDays(ctx, cutoffSecond); err != nil {
+		return fmt.Errorf("delete the days before %s: %w", cutoff.UTC().Format(time.RFC3339), err)
 	}
 
 	if _, err := store.database.ExecContext(ctx, unreferencedContainersDeletion); err != nil {
@@ -92,6 +102,28 @@ func (store *Store) deleteRowsBefore(ctx context.Context, windowEndSecond int64)
 	}
 	if _, err := transaction.ExecContext(ctx, exitIPCheckDeletion, windowEndSecond); err != nil {
 		return err
+	}
+	return transaction.Commit()
+}
+
+func (store *Store) deleteExpiredDays(ctx context.Context, cutoffSecond int64) (err error) {
+	transaction, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rollbackErr := transaction.Rollback(); !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+
+	if _, err := transaction.ExecContext(ctx, expiredDaysDeletion, cutoffSecond); err != nil {
+		return err
+	}
+	if cutoffSecond%secondsPerDay != 0 {
+		if _, err := transaction.ExecContext(ctx, dayTotalsRebuild, cutoffSecond, cutoffSecond-cutoffSecond%secondsPerDay+secondsPerDay); err != nil {
+			return err
+		}
 	}
 	return transaction.Commit()
 }

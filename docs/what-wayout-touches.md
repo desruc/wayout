@@ -380,7 +380,9 @@ ends, and after each exit-IP check. When it's stopped with `SIGTERM` or
 if Wayout starts again within the same minute, a connection open across the
 restart counts twice in that minute. At
 startup and then once a day, it deletes everything older than
-`WAYOUT_RETENTION` (default 30 days). `wayout dump` only reads the latest
+`WAYOUT_RETENTION` (default 30 days). A day's destination totals are
+deleted as soon as any part of that day is older, and the rest of that day's
+total is worked out again from the rows still kept. `wayout dump` only reads the latest
 exit-IP checks.
 
 `wayout dump` prints what it read to standard output as JSON, including
@@ -432,6 +434,14 @@ from a container into a VPN container, such as one using its proxy, is
 stored as that container's connection to the VPN container's address and
 port. The host's connections are stored under the name `(host)`, which
 Docker doesn't allow as a container name.
+
+Wayout also adds each of these rows to a total for its container,
+destination and day (in UTC): the connection-minutes, and how many of them
+came while the container's route went through a proxy. These totals hold
+nothing the rows don't, and let the page add up 30 days without reading
+every minute. Upgrading from a version without them works them out from the
+stored rows once, when `wayout run` first opens the database, which takes
+about two minutes for 30 days of a busy server.
 
 For traffic, Wayout stores the bytes each container's network namespace
 received and sent in each minute, from the counters of its interfaces

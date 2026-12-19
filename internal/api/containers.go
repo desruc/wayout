@@ -60,30 +60,21 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 		endpoints.writeReadError(writer, err)
 		return
 	}
-	topDestinations, err := endpoints.store.TopDestinations(request.Context(), from, to, topDestinationsPerRow)
-	if err != nil {
-		endpoints.writeReadError(writer, err)
-		return
-	}
-	bypassDestinationCounts, err := endpoints.store.BypassDestinationCounts(request.Context(), from, to)
+	destinationSummaries, err := endpoints.store.SummariseDestinations(request.Context(), from, to, topDestinationsPerRow)
 	if err != nil {
 		endpoints.writeReadError(writer, err)
 		return
 	}
 
-	destinationsByContainer := map[string][]destination{}
-	for _, topDestination := range topDestinations {
-		destinationsByContainer[topDestination.ContainerName] = append(destinationsByContainer[topDestination.ContainerName], destination{
-			Protocol:          topDestination.Protocol,
-			Destination:       topDestination.Address,
-			ConnectionMinutes: topDestination.ConnectionCount,
-		})
+	summariesByContainer := map[string]store.DestinationSummary{}
+	for _, destinationSummary := range destinationSummaries {
+		summariesByContainer[destinationSummary.ContainerName] = destinationSummary
 	}
 
 	response := containerRows{
 		From:       from,
 		To:         to,
-		Host:       hostRow{TopDestinations: append([]destination{}, destinationsByContainer[aggregate.HostContainerName]...)},
+		Host:       hostRow{TopDestinations: newDestinations(summariesByContainer[aggregate.HostContainerName].TopDestinations)},
 		Containers: make([]containerRow, 0, len(latestRoutes)),
 	}
 	for _, route := range latestRoutes {
@@ -91,8 +82,8 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 			Name:               route.ContainerName,
 			LastSeenAt:         route.ObservedAt,
 			Route:              newContainerRoute(route.RouteSnapshot),
-			BypassDestinations: bypassDestinationCounts[route.ContainerName],
-			TopDestinations:    append([]destination{}, destinationsByContainer[route.ContainerName]...),
+			BypassDestinations: summariesByContainer[route.ContainerName].BypassDestinations,
+			TopDestinations:    newDestinations(summariesByContainer[route.ContainerName].TopDestinations),
 		})
 	}
 	endpoints.writeJSON(writer, http.StatusOK, response)
@@ -107,4 +98,16 @@ func newContainerRoute(routeSnapshot store.RouteSnapshot) containerRoute {
 		route.Proxy = &routeProxy{Container: routeSnapshot.ProxyContainerName, Endpoint: routeSnapshot.ProxyAddress}
 	}
 	return route
+}
+
+func newDestinations(storedDestinations []store.Destination) []destination {
+	destinations := make([]destination, 0, len(storedDestinations))
+	for _, storedDestination := range storedDestinations {
+		destinations = append(destinations, destination{
+			Protocol:          storedDestination.Protocol,
+			Destination:       storedDestination.Address,
+			ConnectionMinutes: storedDestination.ConnectionCount,
+		})
+	}
+	return destinations
 }
