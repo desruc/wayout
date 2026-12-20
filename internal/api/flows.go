@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/desruc/wayout/internal/aggregate"
@@ -46,7 +47,13 @@ func (endpoints endpoints) serveFlows(writer http.ResponseWriter, request *http.
 		endpoints.writeReadError(writer, err)
 		return
 	}
-	destinationSummaries, err := endpoints.store.SummariseDestinations(request.Context(), requestedRange.from, requestedRange.to, flowDestinationsPerSource)
+	proxyEndpoints := map[string]netip.AddrPort{}
+	for _, route := range latestRoutes {
+		if route.ProxyAddress.IsValid() {
+			proxyEndpoints[route.ContainerName] = route.ProxyAddress
+		}
+	}
+	destinationSummaries, err := endpoints.store.SummariseDestinations(request.Context(), requestedRange.from, requestedRange.to, flowDestinationsPerSource, proxyEndpoints)
 	if err != nil {
 		endpoints.writeReadError(writer, err)
 		return

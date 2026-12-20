@@ -252,7 +252,10 @@ func TestFlowsGoFromEachContainerThroughItsRouteToItsDestinations(t *testing.T) 
 	busyMinute := store.Minute{Start: fixtureNow.Truncate(time.Minute).Add(-time.Minute)}
 	for addressIndex := range flowDestinationsPerSource + 2 {
 		address := netip.AddrPortFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(addressIndex + 1)}), 443)
-		busyMinute.Destinations = append(busyMinute.Destinations, store.Destination{ContainerName: "app-2", Protocol: conntrack.ProtocolTCP, Address: address, ConnectionCount: 1})
+		busyMinute.Destinations = append(busyMinute.Destinations,
+			store.Destination{ContainerName: "app-2", Protocol: conntrack.ProtocolTCP, Address: address, ConnectionCount: 1},
+			store.Destination{ContainerName: "app-6", Protocol: conntrack.ProtocolTCP, Address: address, ConnectionCount: 5},
+		)
 	}
 	if err := database.WriteMinute(t.Context(), busyMinute); err != nil {
 		t.Fatal(err)
@@ -280,15 +283,14 @@ func TestFlowsGoFromEachContainerThroughItsRouteToItsDestinations(t *testing.T) 
 			Route:        containerRoute{Kind: "vpn"},
 			Destinations: []destination{{Protocol: conntrack.ProtocolUDP, Destination: netip.MustParseAddrPort("192.0.2.0:1033"), ConnectionMinutes: 2}},
 		},
-		"app-6": {
-			Name:         "app-6",
-			Route:        containerRoute{Kind: "possible_proxy", Proxy: &routeProxy{Container: "vpn-1", Endpoint: fixtureProxyAddress}},
-			Destinations: []destination{{Protocol: conntrack.ProtocolTCP, Destination: fixtureProxyAddress, ConnectionMinutes: 4}},
-		},
 		"app-1": {Name: "app-1", Route: containerRoute{Kind: "host_network"}, Destinations: []destination{}},
 	}
 	if busyFlow := flowsByName["app-2"]; len(busyFlow.Destinations) != flowDestinationsPerSource || busyFlow.OtherDestinations != (otherDestinations{Destinations: 2, ConnectionMinutes: 2}) {
 		t.Errorf("app-2 flow = %+v, want its %d top destinations and the other 2 added up", busyFlow, flowDestinationsPerSource)
+	}
+	proxyFlow := flowsByName["app-6"]
+	if len(proxyFlow.Destinations) != flowDestinationsPerSource+1 || proxyFlow.Destinations[flowDestinationsPerSource] != (destination{Protocol: conntrack.ProtocolTCP, Destination: fixtureProxyAddress, ConnectionMinutes: 4}) || proxyFlow.OtherDestinations != (otherDestinations{Destinations: 2, ConnectionMinutes: 10}) {
+		t.Errorf("app-6 flow = %+v, want its %d top destinations, then its quieter proxy, and the other 2 added up", proxyFlow, flowDestinationsPerSource)
 	}
 	for name, want := range wantFlows {
 		if got := flowsByName[name]; !reflect.DeepEqual(got, want) {

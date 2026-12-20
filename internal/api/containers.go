@@ -61,7 +61,7 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 		endpoints.writeReadError(writer, err)
 		return
 	}
-	destinationSummaries, err := endpoints.store.SummariseDestinations(request.Context(), from, to, topDestinationsPerRow)
+	destinationSummaries, err := endpoints.store.SummariseDestinations(request.Context(), from, to, topDestinationsPerRow, nil)
 	if err != nil {
 		endpoints.writeReadError(writer, err)
 		return
