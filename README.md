@@ -1,8 +1,8 @@
 # Wayout
 
 > **Pre-release.** Wayout is under active development. It records what it
-> sees, but its page shows only the routes out of the server so far. Expect
-> breaking changes until v0.1.
+> sees, but its page shows only the routes out of the server and one row per
+> container so far. Expect breaking changes until v0.1.
 
 See [What Wayout touches](docs/what-wayout-touches.md) for everything it
 reads, calls, sends or writes outside its own process.

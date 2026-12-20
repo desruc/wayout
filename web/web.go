@@ -5,7 +5,7 @@ import (
 	"io/fs"
 )
 
-//go:embed index.html style.css favicon.svg *.js vendor/echarts
+//go:embed index.html *.css favicon.svg *.js vendor/echarts
 var files embed.FS
 
 func Files() fs.FS {
