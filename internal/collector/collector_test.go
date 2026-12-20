@@ -332,7 +332,7 @@ func testCollector(sampler Sampler) *Collector {
 func openStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	dataDir := t.TempDir()
-	database, err := store.Open(t.Context(), dataDir)
+	database, err := store.Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

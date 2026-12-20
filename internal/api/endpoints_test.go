@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -213,7 +214,7 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	if err != nil {
 		t.Fatalf("attribution.Read: %v", err)
 	}
-	database, err := store.Open(t.Context(), t.TempDir())
+	database, err := store.Open(t.Context(), t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

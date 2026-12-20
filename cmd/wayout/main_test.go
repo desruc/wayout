@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -127,7 +128,7 @@ func TestRunServesHealthUntilTerminated(t *testing.T) {
 func TestRunStopsServingWhenCollectingFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	dataDir := t.TempDir()
-	database, err := store.Open(t.Context(), dataDir)
+	database, err := store.Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestDumpPrintsTheFixtureAsJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	dockerEndpoint := snapshottest.ServeDocker(t, fixtureFolder)
 	dataDir := t.TempDir()
-	database, err := store.Open(t.Context(), dataDir)
+	database, err := store.Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

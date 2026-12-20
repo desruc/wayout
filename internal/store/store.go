@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ type Store struct {
 	databasePath string
 }
 
-func Open(ctx context.Context, dataDir string) (*Store, error) {
+func Open(ctx context.Context, dataDir string, logger *slog.Logger) (*Store, error) {
 	databasePath := filepath.Join(dataDir, databaseFileName)
 
 	databaseFile, err := os.OpenFile(databasePath, os.O_RDWR|os.O_CREATE, 0o600)
@@ -40,7 +41,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	// expires. With one connection, database/sql queues callers instead.
 	database.SetMaxOpenConns(1)
 
-	if err := migrate(ctx, database, migrations); err != nil {
+	if err := migrate(ctx, database, migrations, logger); err != nil {
 		return nil, errors.Join(fmt.Errorf("migrate database %s: %w", databasePath, err), database.Close())
 	}
 	return &Store{database: database, databasePath: databasePath}, nil

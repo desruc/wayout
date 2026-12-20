@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +76,7 @@ func TestMigrateFailureKeepsPreviousVersion(t *testing.T) {
 		"CREATE TABLE added_by_failed_migration (id INTEGER); CREATE TABLE broken (",
 	)
 
-	err := migrate(t.Context(), store.database, failingMigrations)
+	err := migrate(t.Context(), store.database, failingMigrations, slog.New(slog.DiscardHandler))
 
 	wantError := fmt.Sprintf("migrate to schema version %d:", len(migrations)+1)
 	if err == nil || !strings.Contains(err.Error(), wantError) {
@@ -99,7 +100,7 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Open(t.Context(), dataDir)
+	_, err := Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 
 	wantError := "schema version 99 is newer than this version of Wayout supports"
 	if err == nil || !strings.Contains(err.Error(), wantError) {
@@ -223,7 +224,7 @@ func TestSizeCountsDatabaseAndWriteAheadLog(t *testing.T) {
 
 func openStore(t *testing.T, dataDir string) *Store {
 	t.Helper()
-	store, err := Open(t.Context(), dataDir)
+	store, err := Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

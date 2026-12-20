@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net/netip"
 	"reflect"
@@ -176,11 +177,19 @@ func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migratedStore := openStore(t, dataDir)
+	var logs strings.Builder
+	migratedStore, err := Open(t.Context(), dataDir, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = migratedStore.Close() })
 
 	want := []string{fmt.Sprintf("%d tcp 198.51.100.7 443 6 2", day), fmt.Sprintf("%d tcp 198.51.100.7 443 2 0", day+86400)}
 	if got := queryStrings(t, migratedStore, "SELECT concat_ws(' ', day, protocol, destination_address, destination_port, connection_minutes, proxied_connection_minutes) FROM connections_day ORDER BY day"); !slices.Equal(got, want) {
 		t.Errorf("connections_day = %v, want %v", got, want)
+	}
+	if !strings.Contains(logs.String(), "upgrading the database") || !strings.Contains(logs.String(), "upgraded the database") {
+		t.Errorf("logs = %q, want them to say the database is being upgraded and when it's done, so a slow start doesn't look hung", logs.String())
 	}
 }
 

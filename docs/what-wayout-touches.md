@@ -441,7 +441,10 @@ came while the container's route went through a proxy. These totals hold
 nothing the rows don't, and let the page add up 30 days without reading
 every minute. Upgrading from a version without them works them out from the
 stored rows once, when `wayout run` first opens the database, which takes
-about two minutes for 30 days of a busy server.
+about two minutes for 30 days of a busy server. Until it finishes, Wayout
+records nothing, doesn't serve the page or `/healthz`, and logs that it's
+upgrading the database. Stopping it then is safe: the database stays as it
+was, and the upgrade starts again at the next start.
 
 For traffic, Wayout stores the bytes each container's network namespace
 received and sent in each minute, from the counters of its interfaces

@@ -127,7 +127,7 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 }
 
 func runDump(args, environ []string, stdout, stderr io.Writer) int {
-	return withCollector("dump", store.OpenReadOnly, args, environ, stderr, func(ctx context.Context, _ config.Config, lookingCollector *collector.Collector, database *store.Store, logger *slog.Logger) int {
+	return withCollector("dump", openReadOnlyStore, args, environ, stderr, func(ctx context.Context, _ config.Config, lookingCollector *collector.Collector, database *store.Store, logger *slog.Logger) int {
 		picture, err := lookingCollector.Look(ctx, database)
 		if err != nil {
 			logger.Error("couldn't read the current picture", "error", err)
@@ -143,7 +143,11 @@ func runDump(args, environ []string, stdout, stderr io.Writer) int {
 	})
 }
 
-func withCollector(command string, openStore func(context.Context, string) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, config.Config, *collector.Collector, *store.Store, *slog.Logger) int) int {
+func openReadOnlyStore(ctx context.Context, dataDir string, _ *slog.Logger) (*store.Store, error) {
+	return store.OpenReadOnly(ctx, dataDir)
+}
+
+func withCollector(command string, openStore func(context.Context, string, *slog.Logger) (*store.Store, error), args, environ []string, stderr io.Writer, use func(context.Context, config.Config, *collector.Collector, *store.Store, *slog.Logger) int) int {
 	flagSet := flag.NewFlagSet("wayout "+command, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
 	flagSet.Usage = func() {
@@ -184,7 +188,7 @@ func withCollector(command string, openStore func(context.Context, string) (*sto
 		return 1
 	}
 
-	database, err := openStore(ctx, loadedConfig.DataDir)
+	database, err := openStore(ctx, loadedConfig.DataDir, logger)
 	if err != nil {
 		logger.Error("couldn't open the database", "error", err)
 		return 1
