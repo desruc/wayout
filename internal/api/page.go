@@ -23,6 +23,7 @@ func servePage(files fs.FS) http.Handler {
 		}
 		header := writer.Header()
 		header.Set("Content-Security-Policy", pageContentSecurityPolicy)
+		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Cache-Control", "no-store")
 		http.ServeContent(writer, request, name, time.Time{}, bytes.NewReader(content))

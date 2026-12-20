@@ -123,8 +123,9 @@ anything else from another server, and no analytics. Its only links to
 another site are the credit for the network-owner database at the bottom, to
 `https://db-ip.com` and to the CC BY 4.0 licence on
 `https://creativecommons.org`. They're plain links: the browser contacts
-those sites only if you click one, and then without saying which page you
-came from. Its files are sent with
+those sites only if you click one, and the page's `Referrer-Policy:
+no-referrer` stops the browser telling them which page, and so which server
+address, you came from. Its files are sent with
 the content security policy `default-src 'self'; img-src 'self' data:`, so
 the browser refuses to load a file from any other address, or to let the
 page's scripts fetch from one, even if a later change tried to. While it's

@@ -34,6 +34,9 @@ func TestPageIsServedWithItsContentSecurityPolicy(t *testing.T) {
 			if got := recorder.Header().Get("Content-Security-Policy"); got != "default-src 'self'; img-src 'self' data:" {
 				t.Errorf("content security policy = %q, want only the server's own files and data images", got)
 			}
+			if got := recorder.Header().Get("Referrer-Policy"); got != "no-referrer" {
+				t.Errorf("Referrer-Policy = %q, want no-referrer, so following a link off the page doesn't tell the other site the server's address", got)
+			}
 			if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 			}
