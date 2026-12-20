@@ -92,3 +92,13 @@ test("destinations past the cap for a way out are added up without losing any co
   assert.equal(outOfDirect, intoDirect);
   assert.equal(diagram.nodes.filter((node) => node.depth === 2).length, 11);
 });
+
+test("a destination with a network owner names it under the address and in the tooltip", () => {
+  const owned = { ...destination("192.0.2.1:443", 3), network_owner: { as_number: 64497, name: "owner-2" } };
+  const diagram = flowDiagram(flows([container("app-1", { kind: "direct" }, [owned, destination("203.0.113.9:443", 1)])]));
+
+  const ownedNode = diagram.nodes.find((node) => node.id === "destination:tcp/192.0.2.1:443");
+  assert.equal(ownedNode.name, "192.0.2.1:443\nowner-2");
+  assert.deepEqual(ownedNode.details[1], { style: "note", text: "owner-2 · AS64497" });
+  assert.equal(diagram.nodes.find((node) => node.id === "destination:tcp/203.0.113.9:443").name, "203.0.113.9:443");
+});

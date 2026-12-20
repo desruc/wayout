@@ -7,6 +7,9 @@ const destinationsPerWayOut = 10;
 const wideLayoutMinimumWidth = 640;
 const nodeWidth = 10;
 const headingHeight = 30;
+const nodeRowHeight = 26;
+const nodeGap = 12;
+const labelLineHeight = 14;
 const directWayOut = { id: "way-out:direct", name: "Direct", kind: "direct" };
 const connectionMinuteFormat = new Intl.NumberFormat();
 
@@ -187,9 +190,9 @@ export function flowChartOption(diagram, colors, width, animate) {
         left: sideMargin,
         right: sideMargin,
         top: headingHeight,
-        bottom: 6,
+        bottom: 6 + (diagram.labelLineCount - 1) * labelLineHeight,
         nodeWidth,
-        nodeGap: 12,
+        nodeGap: nodeGap + (diagram.labelLineCount - 1) * labelLineHeight,
         nodeAlign: "justify",
         layoutIterations: 0,
         draggable: false,
@@ -198,6 +201,7 @@ export function flowChartOption(diagram, colors, width, animate) {
           formatter: (params) => params.data.name,
           color: colors.ink,
           fontSize: wide ? 12 : 11,
+          lineHeight: labelLineHeight,
           overflow: "truncate",
           textBorderColor: colors.surface,
           textBorderWidth: 3,
@@ -317,6 +321,7 @@ class FlowGraph {
     }
 
     const destinationNodeIDs = new Set();
+    let hasNetworkOwners = false;
     for (const wayOut of wayOuts) {
       const entries = [...(this.destinationsByWayOut.get(wayOut.id)?.values() ?? [])];
       const shown = entries
@@ -325,17 +330,20 @@ class FlowGraph {
         .slice(0, destinationsPerWayOut);
       const others = entries.filter((entry) => !shown.includes(entry));
       for (const entry of shown) {
-        const { protocol, destination: address } = entry.destination;
+        const { protocol, destination: address, network_owner: networkOwner } = entry.destination;
         const id = `destination:${protocol}/${address}`;
         if (!destinationNodeIDs.has(id)) {
           destinationNodeIDs.add(id);
+          const addressLabel = protocol === "tcp" ? address : `${address} ${protocol.toUpperCase()}`;
+          hasNetworkOwners ||= Boolean(networkOwner);
           nodes.push({
             id,
-            name: protocol === "tcp" ? address : `${address} ${protocol.toUpperCase()}`,
+            name: networkOwner ? `${addressLabel}\n${networkOwner.name}` : addressLabel,
             depth: 2,
             color: "destination",
             details: [
               line("title-address", address),
+              ...(networkOwner ? [line("note", `${networkOwner.name} · AS${networkOwner.as_number}`)] : []),
               line("note", protocol.toUpperCase()),
               line("value", formatConnectionMinutes(this.destinationTotal(protocol, address))),
             ],
@@ -378,6 +386,7 @@ class FlowGraph {
       roles: this.roles,
       memberships,
       columnCounts,
+      labelLineCount: hasNetworkOwners ? 2 : 1,
       summary: `Flow diagram: ${columnCounts[0]} sources, ${columnCounts[1]} ways out and ${columnCounts[2]} destinations, weighted by connection-minutes.`,
     };
   }
@@ -578,7 +587,7 @@ function membershipLine(label, names) {
 }
 
 function chartHeight(diagram) {
-  return headingHeight + Math.max(200, Math.max(...diagram.columnCounts) * 26);
+  return headingHeight + Math.max(200, Math.max(...diagram.columnCounts) * (nodeRowHeight + (diagram.labelLineCount - 1) * labelLineHeight));
 }
 
 function describeRange(from, to) {

@@ -226,6 +226,25 @@
   font-size: 0.82rem;
 }
 
+.destination-where {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.destination-owner {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.destination-as-number {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .destination-protocol {
   color: var(--ink-faint);
   font-size: 0.7rem;
