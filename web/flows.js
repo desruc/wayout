@@ -506,7 +506,7 @@ function columnHeading(text, x, align, colors) {
 
 function buildSection(section) {
   const heading = element("div", "section-heading");
-  const title = element("h2", "", "Where traffic goes");
+  const title = element("h1", "", "Where traffic goes");
   title.id = "flows-heading";
   const range = element("p", "", "");
   heading.append(title, range);

@@ -2,12 +2,6 @@
   margin-top: 2.5rem;
 }
 
-.flows .section-heading h2 {
-  font-size: 1.15rem;
-  font-weight: 650;
-  letter-spacing: -0.005em;
-}
-
 .flow-card {
   display: flex;
   flex-direction: column;
