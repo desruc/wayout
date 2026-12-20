@@ -1,11 +1,13 @@
-import { setUpRangePicker } from "./range.js";
+import { onRangeChange, setUpRangePicker } from "./range.js";
 import { renderRoutes } from "./routes.js";
+import { refreshContainerRows } from "./rows.js";
 import { element, formatBytes, formatClock, formatTimeAgo } from "./text.js";
 
 const refreshInterval = 60_000;
 let refreshTimer;
 
 setUpRangePicker(document.getElementById("range-picker"));
+onRangeChange(refreshContainerRows);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     refresh();
@@ -15,6 +17,7 @@ refresh();
 
 async function refresh() {
   const connectionNotice = document.getElementById("connection-notice");
+  refreshContainerRows();
   try {
     const response = await fetch("api/summary", { cache: "no-store" });
     if (!response.ok) {

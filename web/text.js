@@ -42,7 +42,7 @@ export function formatBytes(byteCount) {
   return new Intl.NumberFormat(undefined, {
     style: "unit",
     unit: byteUnits[unitIndex],
-    unitDisplay: "short",
+    unitDisplay: unitIndex === 0 ? "long" : "short",
     maximumFractionDigits: value < 10 && unitIndex > 0 ? 1 : 0,
   }).format(value);
 }

@@ -8,6 +8,8 @@
 <title>Wayout</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="rows.css">
+<script src="vendor/echarts/echarts.min.js" defer></script>
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -49,6 +51,18 @@
       Nothing recorded yet. Wayout writes its first minute within a minute of starting, and VPN containers appear here then.
     </p>
     <ol class="route-list" id="route-list"></ol>
+  </section>
+
+  <section class="containers" aria-labelledby="containers-heading">
+    <div class="section-heading">
+      <h1 id="containers-heading">Containers</h1>
+      <p id="containers-range"></p>
+    </div>
+    <p class="notice" id="containers-notice" role="status" hidden></p>
+    <div class="container-columns" aria-hidden="true">
+      <span>Container and route</span><span>Bypasses</span><span>Traffic</span><span>Top destinations, by connection-minutes</span>
+    </div>
+    <ol class="container-list" id="container-list"></ol>
   </section>
 </main>
 
