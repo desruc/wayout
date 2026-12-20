@@ -118,8 +118,9 @@ the content security policy `default-src 'self'; img-src 'self' data:`, so
 the browser refuses to load a file from any other address, or to let the
 page's scripts fetch from one, even if a later change tried to. While it's
 open in a visible tab, the page asks `/api/summary` for the latest picture
-once a minute, along with `/api/containers` for the chosen range and
-`/api/containers/{name}/traffic` for each container with its own network.
+once a minute, along with `/api/flows` and `/api/containers` for the chosen
+range and `/api/containers/{name}/traffic` for each container with its own
+network.
 A container on the host's network or another container's has no traffic
 of its own to ask for.
 
