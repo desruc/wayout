@@ -67,7 +67,7 @@ func (endpoints endpoints) serveFlows(writer http.ResponseWriter, request *http.
 	response := flows{
 		From:       requestedRange.from,
 		To:         requestedRange.to,
-		Host:       hostFlows{Destinations: newDestinations(hostSummary.TopDestinations), OtherDestinations: newOtherDestinations(hostSummary)},
+		Host:       hostFlows{Destinations: endpoints.newDestinations(hostSummary.TopDestinations), OtherDestinations: newOtherDestinations(hostSummary)},
 		Containers: make([]containerFlow, 0, len(latestRoutes)),
 	}
 	for _, route := range latestRoutes {
@@ -75,7 +75,7 @@ func (endpoints endpoints) serveFlows(writer http.ResponseWriter, request *http.
 		response.Containers = append(response.Containers, containerFlow{
 			Name:              route.ContainerName,
 			Route:             newContainerRoute(route.RouteSnapshot),
-			Destinations:      newDestinations(summary.TopDestinations),
+			Destinations:      endpoints.newDestinations(summary.TopDestinations),
 			OtherDestinations: newOtherDestinations(summary),
 		})
 	}

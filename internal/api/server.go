@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/desruc/wayout/internal/config"
+	"github.com/desruc/wayout/internal/namer"
 	"github.com/desruc/wayout/internal/store"
 	"github.com/desruc/wayout/web"
 )
@@ -26,14 +27,14 @@ type Server struct {
 	logger     *slog.Logger
 }
 
-func Listen(settings config.Config, database *store.Store, logger *slog.Logger) (*Server, error) {
+func Listen(settings config.Config, database *store.Store, networkOwners namer.Namer, logger *slog.Logger) (*Server, error) {
 	listener, err := net.Listen("tcp", settings.Listen)
 	if err != nil {
 		return nil, fmt.Errorf("can't serve the page and API, so Wayout won't start collecting without them; set WAYOUT_LISTEN to a free port: %w", err)
 	}
 	return &Server{
 		httpServer: &http.Server{
-			Handler:           newHandler(endpoints{store: database, exitIPCheck: settings.ExitIPCheck, now: time.Now, logger: logger}),
+			Handler:           newHandler(endpoints{store: database, networkOwners: networkOwners, exitIPCheck: settings.ExitIPCheck, now: time.Now, logger: logger}),
 			ReadHeaderTimeout: readHeaderTimeout,
 			IdleTimeout:       idleTimeout,
 			// net/http's own error lines, such as a handler panic, name the
@@ -82,10 +83,11 @@ func newHandler(endpoints endpoints) http.Handler {
 }
 
 type endpoints struct {
-	store       *store.Store
-	exitIPCheck bool
-	now         func() time.Time
-	logger      *slog.Logger
+	store         *store.Store
+	networkOwners namer.Namer
+	exitIPCheck   bool
+	now           func() time.Time
+	logger        *slog.Logger
 }
 
 type health struct {

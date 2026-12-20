@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,13 +18,17 @@ import (
 	"github.com/desruc/wayout/internal/conntrack"
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/inventory"
+	"github.com/desruc/wayout/internal/namer"
 	"github.com/desruc/wayout/internal/probe"
 	"github.com/desruc/wayout/internal/routes"
 	"github.com/desruc/wayout/internal/snapshot/snapshottest"
 	"github.com/desruc/wayout/internal/store"
 )
 
-const fixtureFolder = "../../testdata/snapshots/server-1"
+const (
+	fixtureFolder            = "../../testdata/snapshots/server-1"
+	fixtureNetworkOwnersPath = "../../testdata/dbip-asn-lite.csv"
+)
 
 var (
 	fixtureNow          = time.Date(2026, 12, 19, 10, 30, 20, 0, time.UTC)
@@ -34,7 +38,7 @@ var (
 func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.T) {
 	database := fixtureStore(t, nil)
 	bypassMinute := store.Minute{Start: fixtureNow.Truncate(time.Minute).Add(-time.Minute), Destinations: []store.Destination{
-		{ContainerName: "app-6", Protocol: conntrack.ProtocolTCP, Address: netip.MustParseAddrPort("203.0.113.50:443"), ConnectionCount: 1},
+		{ContainerName: "app-6", Protocol: conntrack.ProtocolTCP, Address: netip.MustParseAddrPort("198.51.100.50:443"), ConnectionCount: 1},
 	}}
 	if err := database.WriteMinute(t.Context(), bypassMinute); err != nil {
 		t.Fatal(err)
@@ -81,9 +85,9 @@ func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.
 	}
 	wantAppDestinations := []destination{
 		{Protocol: conntrack.ProtocolTCP, Destination: fixtureProxyAddress, ConnectionMinutes: 4},
-		{Protocol: conntrack.ProtocolTCP, Destination: netip.MustParseAddrPort("203.0.113.50:443"), ConnectionMinutes: 1},
+		{Protocol: conntrack.ProtocolTCP, Destination: netip.MustParseAddrPort("198.51.100.50:443"), NetworkOwner: &networkOwner{ASNumber: 64497, Name: "owner-2"}, ConnectionMinutes: 1},
 	}
-	if got := rowsByName["app-6"].TopDestinations; !slices.Equal(got, wantAppDestinations) {
+	if got := rowsByName["app-6"].TopDestinations; !reflect.DeepEqual(got, wantAppDestinations) {
 		t.Errorf("app-6 top destinations = %+v, want %+v", got, wantAppDestinations)
 	}
 }
@@ -200,7 +204,7 @@ func TestEndpointsWithARangeAnswerForEachSince(t *testing.T) {
 			}
 		}
 		for _, since := range []string{"?since=2h", "?since=", "?since=24H", "?since=1h&since=24h"} {
-			recorder := serve(database, true, path+since)
+			recorder := serve(t, database, true, path+since)
 			if recorder.Code != http.StatusBadRequest || recorder.Body.String() != `{"error":"since must be 1h, 24h, 7d or 30d"}`+"\n" {
 				t.Errorf("GET %s%s = %d %s, want 400 with a JSON error", path, since, recorder.Code, recorder.Body.String())
 			}
@@ -241,7 +245,7 @@ func TestTrafficAddsUpEachBucketAndKeepsTheTunnelApart(t *testing.T) {
 	}
 
 	for _, path := range []string{"/api/containers/(host)/traffic", "/api/containers/app-404/traffic"} {
-		if recorder := serve(database, true, path); recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), `"error"`) {
+		if recorder := serve(t, database, true, path); recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), `"error"`) {
 			t.Errorf("GET %s = %d %s, want 404 with a JSON error", path, recorder.Code, recorder.Body.String())
 		}
 	}
@@ -281,7 +285,7 @@ func TestFlowsGoFromEachContainerThroughItsRouteToItsDestinations(t *testing.T) 
 		"vpn-1": {
 			Name:         "vpn-1",
 			Route:        containerRoute{Kind: "vpn"},
-			Destinations: []destination{{Protocol: conntrack.ProtocolUDP, Destination: netip.MustParseAddrPort("192.0.2.0:1033"), ConnectionMinutes: 2}},
+			Destinations: []destination{{Protocol: conntrack.ProtocolUDP, Destination: netip.MustParseAddrPort("192.0.2.0:1033"), NetworkOwner: &networkOwner{ASNumber: 64497, Name: "owner-2"}, ConnectionMinutes: 2}},
 		},
 		"app-1": {Name: "app-1", Route: containerRoute{Kind: "host_network"}, Destinations: []destination{}},
 	}
@@ -299,16 +303,26 @@ func TestFlowsGoFromEachContainerThroughItsRouteToItsDestinations(t *testing.T) 
 	}
 }
 
-func serve(database *store.Store, exitIPCheck bool, path string) *httptest.ResponseRecorder {
+func serve(t *testing.T, database *store.Store, exitIPCheck bool, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	ownerFixture, err := os.Open(fixtureNetworkOwnersPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ownerFixture.Close() }()
+	networkOwners, err := namer.ReadDBIP(ownerFixture)
+	if err != nil {
+		t.Fatalf("namer.ReadDBIP: %v", err)
+	}
 	recorder := httptest.NewRecorder()
-	handler := newHandler(endpoints{store: database, exitIPCheck: exitIPCheck, now: func() time.Time { return fixtureNow }, logger: discardLogger})
+	handler := newHandler(endpoints{store: database, networkOwners: networkOwners, exitIPCheck: exitIPCheck, now: func() time.Time { return fixtureNow }, logger: discardLogger})
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 	return recorder
 }
 
 func getJSON(t *testing.T, database *store.Store, exitIPCheck bool, path string, response any) string {
 	t.Helper()
-	recorder := serve(database, exitIPCheck, path)
+	recorder := serve(t, database, exitIPCheck, path)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d %s, want 200", path, recorder.Code, recorder.Body.String())

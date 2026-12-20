@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -15,12 +16,14 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/desruc/wayout/internal/api"
 	"github.com/desruc/wayout/internal/collector"
 	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/docker"
 	"github.com/desruc/wayout/internal/logging"
+	"github.com/desruc/wayout/internal/namer"
 	"github.com/desruc/wayout/internal/snapshot"
 	"github.com/desruc/wayout/internal/store"
 )
@@ -93,7 +96,12 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 				logger.Error("couldn't close the database for the API", "error", err)
 			}
 		}()
-		server, err := api.Listen(loadedConfig, readingDatabase, logger)
+		networkOwners, err := loadNetworkOwners(logger)
+		if err != nil {
+			logger.Error("couldn't read the network-owner database", "error", err)
+			return 1
+		}
+		server, err := api.Listen(loadedConfig, readingDatabase, networkOwners, logger)
 		if err != nil {
 			logger.Error("couldn't start", "error", err)
 			return 1
@@ -124,6 +132,23 @@ func runCollector(args, environ []string, stderr io.Writer) int {
 		}
 		return exitCode
 	})
+}
+
+func loadNetworkOwners(logger *slog.Logger) (namer.Namer, error) {
+	loadStartedAt := time.Now()
+	database, err := namer.OpenDBIP(namer.DBIPPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		logger.Info("no network-owner database, so destinations show without the network that owns them; the Docker image has one", "path", namer.DBIPPath)
+		return namer.Unnamed{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Reading the file allocates several times what the database keeps, and
+	// Go would otherwise hold on to that memory for a while after it's freed.
+	debug.FreeOSMemory()
+	logger.Info("naming network owners from DB-IP's IP to ASN Lite", "ranges", database.RangeCount(), "took", time.Since(loadStartedAt).Round(time.Millisecond))
+	return database, nil
 }
 
 func runDump(args, environ []string, stdout, stderr io.Writer) int {
