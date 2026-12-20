@@ -39,7 +39,7 @@ func TestSummariseDestinationsRanksEachContainersDestinationsInTheRange(t *testi
 		}
 	}
 
-	got, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(2*time.Minute), 2)
+	got, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(2*time.Minute), 2, nil)
 	if err != nil {
 		t.Fatalf("SummariseDestinations: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestSummariseDestinationsCountsEachPublicDestinationReachedWhileRoutedThrou
 		}
 	}
 
-	summaries, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(3*time.Minute), 1)
+	summaries, err := store.SummariseDestinations(t.Context(), firstMinute, firstMinute.Add(3*time.Minute), 1, nil)
 	if err != nil {
 		t.Fatalf("SummariseDestinations: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *
 			if random.IntN(4) == 0 {
 				from = from.Truncate(24 * time.Hour)
 			}
-			got, err := store.SummariseDestinations(t.Context(), from, to, 3)
+			got, err := store.SummariseDestinations(t.Context(), from, to, 3, nil)
 			if err != nil {
 				t.Fatalf("SummariseDestinations: %v", err)
 			}

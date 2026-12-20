@@ -20,7 +20,7 @@ type DestinationSummary struct {
 	BypassDestinations int
 }
 
-func (store *Store) SummariseDestinations(ctx context.Context, from, to time.Time, topDestinationLimit int) ([]DestinationSummary, error) {
+func (store *Store) SummariseDestinations(ctx context.Context, from, to time.Time, topDestinationLimit int, proxyEndpoints map[string]netip.AddrPort) ([]DestinationSummary, error) {
 	containers, err := store.containers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("summarise the destinations: %w", err)
@@ -28,7 +28,7 @@ func (store *Store) SummariseDestinations(ctx context.Context, from, to time.Tim
 	period := splitIntoDays(from.Unix(), to.Unix())
 	var summaries []DestinationSummary
 	for _, container := range containers {
-		summary, err := store.summariseContainerDestinations(ctx, container, period, topDestinationLimit)
+		summary, err := store.summariseContainerDestinations(ctx, container, period, topDestinationLimit, proxyEndpoints[container.name])
 		if err != nil {
 			return nil, fmt.Errorf("summarise the destinations of container %s: %w", container.name, err)
 		}
@@ -93,7 +93,7 @@ func (store *Store) containers(ctx context.Context) ([]storedContainer, error) {
 	return containers, rows.Err()
 }
 
-func (store *Store) summariseContainerDestinations(ctx context.Context, container storedContainer, period splitPeriod, topDestinationLimit int) (DestinationSummary, error) {
+func (store *Store) summariseContainerDestinations(ctx context.Context, container storedContainer, period splitPeriod, topDestinationLimit int, proxyEndpoint netip.AddrPort) (DestinationSummary, error) {
 	partialDayTotals := map[destinationKey]destinationTotals{}
 	for _, partialDay := range period.partialDays {
 		if err := store.addMinuteTotals(ctx, partialDayTotals, container.id, partialDay); err != nil {
@@ -101,7 +101,7 @@ func (store *Store) summariseContainerDestinations(ctx context.Context, containe
 		}
 	}
 
-	summary := &destinationSummary{DestinationSummary: DestinationSummary{ContainerName: container.name}, topDestinationLimit: topDestinationLimit}
+	summary := &destinationSummary{DestinationSummary: DestinationSummary{ContainerName: container.name}, topDestinationLimit: topDestinationLimit, proxyEndpoint: proxyEndpoint}
 	if period.wholeDays.start < period.wholeDays.end {
 		rows, err := store.database.QueryContext(ctx, dayTotalsQuery, container.id, period.wholeDays.start, period.wholeDays.end)
 		if err != nil {
@@ -131,6 +131,9 @@ func (store *Store) summariseContainerDestinations(ctx context.Context, containe
 		if err := summary.add(key, totals); err != nil {
 			return DestinationSummary{}, err
 		}
+	}
+	if summary.proxyDestination != nil && !slices.Contains(summary.TopDestinations, *summary.proxyDestination) {
+		summary.TopDestinations = append(summary.TopDestinations, *summary.proxyDestination)
 	}
 	return summary.DestinationSummary, nil
 }
@@ -185,6 +188,8 @@ func (store *Store) proxiedMinutes(ctx context.Context, containerID int64, minut
 type destinationSummary struct {
 	DestinationSummary
 	topDestinationLimit int
+	proxyEndpoint       netip.AddrPort
+	proxyDestination    *Destination
 }
 
 func (summary *destinationSummary) add(key destinationKey, totals destinationTotals) error {
@@ -203,6 +208,9 @@ func (summary *destinationSummary) add(key destinationKey, totals destinationTot
 		Protocol:        conntrack.Protocol(key.protocol),
 		Address:         netip.AddrPortFrom(address, key.port),
 		ConnectionCount: totals.connectionMinutes,
+	}
+	if destination.Protocol == conntrack.ProtocolTCP && destination.Address == summary.proxyEndpoint {
+		summary.proxyDestination = &destination
 	}
 	position, _ := slices.BinarySearchFunc(summary.TopDestinations, destination, compareByConnectionCount)
 	if position < summary.topDestinationLimit {

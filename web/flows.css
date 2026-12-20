@@ -1,0 +1,137 @@
+.flows {
+  margin-top: 2.5rem;
+}
+
+.flow-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1.15rem 1.1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  list-style: none;
+}
+
+.flow-legend-item {
+  --swatch: var(--line-direct);
+  --swatch-opacity: 0.55;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.flow-legend-item[data-role="vpn"] {
+  --swatch: var(--line-vpn);
+}
+
+.flow-legend-item[data-role="possible-proxy"] {
+  --swatch: var(--line-vpn);
+  --swatch-opacity: 0.25;
+}
+
+.flow-legend-item[data-role="not-through-proxy"] {
+  --swatch: var(--status-warn);
+  --swatch-opacity: 0.7;
+}
+
+.flow-legend-swatch {
+  position: relative;
+  width: 1.4rem;
+  height: 0.6rem;
+}
+
+.flow-legend-swatch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--swatch);
+  opacity: var(--swatch-opacity);
+}
+
+.flow-chart {
+  width: 100%;
+  min-height: 12rem;
+  transition: opacity 160ms ease;
+}
+
+.flows-loading .flow-chart {
+  opacity: 0.6;
+}
+
+.flows-stale .flow-chart,
+.stale .flow-chart {
+  opacity: 0.45;
+}
+
+.flow-empty {
+  padding: 2rem 0;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.flow-notes,
+.flow-memberships {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+}
+
+.flow-notes {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.flow-memberships:empty {
+  display: none;
+}
+
+.flow-memberships-label {
+  color: var(--ink-soft);
+}
+
+.flow-memberships .address {
+  color: var(--ink-soft);
+}
+
+.flow-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-width: 18rem;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.flow-tooltip-title,
+.flow-tooltip-title-address {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.flow-tooltip-title-address {
+  font-family: var(--font-mono);
+}
+
+.flow-tooltip-note {
+  color: var(--ink-soft);
+}
+
+.flow-tooltip-value {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,3 +1,4 @@
+import { setUpFlowDiagram } from "./flows.js";
 import { onRangeChange, setUpRangePicker } from "./range.js";
 import { renderRoutes } from "./routes.js";
 import { refreshContainerRows } from "./rows.js";
@@ -7,6 +8,7 @@ const refreshInterval = 60_000;
 let refreshTimer;
 
 setUpRangePicker(document.getElementById("range-picker"));
+setUpFlowDiagram(document.getElementById("flow-diagram"));
 onRangeChange(refreshContainerRows);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
