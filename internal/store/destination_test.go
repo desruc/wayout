@@ -164,7 +164,14 @@ func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *
 
 func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
 	dataDir := t.TempDir()
-	store := openStore(t, dataDir)
+	var logs strings.Builder
+	store, err := Open(t.Context(), dataDir, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if logs.Len() > 0 {
+		t.Errorf("creating the database logged %q, want nothing, since there's nothing to upgrade", logs.String())
+	}
 	execute(t, store, "DROP TABLE connections_day")
 	execute(t, store, "PRAGMA user_version = 2")
 	containerID := insertContainers(t, store, "app-1")["app-1"]
@@ -177,7 +184,7 @@ func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var logs strings.Builder
+	logs.Reset()
 	migratedStore, err := Open(t.Context(), dataDir, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatalf("Open: %v", err)

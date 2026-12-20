@@ -10,15 +10,31 @@ import (
 )
 
 func migrate(ctx context.Context, database *sql.DB, migrations []string, logger *slog.Logger) error {
+	var startingVersion int
+	if err := database.QueryRowContext(ctx, "PRAGMA user_version").Scan(&startingVersion); err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	upgrading := startingVersion > 0 && startingVersion < len(migrations)
+	if upgrading {
+		logger.Info("upgrading the database for this version of Wayout, which can take a few minutes on a large one; until it finishes, Wayout records nothing and serves no page, and if it's stopped, the upgrade starts again at the next start", "from_schema_version", startingVersion, "to_schema_version", len(migrations))
+	}
+	startedAt := time.Now()
 	for {
-		applied, err := applyNextMigration(ctx, database, migrations, logger)
-		if err != nil || !applied {
+		applied, err := applyNextMigration(ctx, database, migrations)
+		if err != nil {
 			return err
 		}
+		if !applied {
+			break
+		}
 	}
+	if upgrading {
+		logger.Info("upgraded the database", "schema_version", len(migrations), "duration", time.Since(startedAt).Round(time.Second))
+	}
+	return nil
 }
 
-func applyNextMigration(ctx context.Context, database *sql.DB, migrations []string, logger *slog.Logger) (applied bool, err error) {
+func applyNextMigration(ctx context.Context, database *sql.DB, migrations []string) (applied bool, err error) {
 	transaction, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -43,10 +59,6 @@ func applyNextMigration(ctx context.Context, database *sql.DB, migrations []stri
 	}
 
 	nextVersion := currentVersion + 1
-	startedAt := time.Now()
-	if currentVersion > 0 {
-		logger.Info("upgrading the database for this version of Wayout, which can take a few minutes on a large one; until it finishes, Wayout records nothing and serves no page, and if it's stopped, the upgrade starts again at the next start", "schema_version", nextVersion)
-	}
 	if _, err := transaction.ExecContext(ctx, migrations[nextVersion-1]); err != nil {
 		return false, fmt.Errorf("migrate to schema version %d: %w", nextVersion, err)
 	}
@@ -55,9 +67,6 @@ func applyNextMigration(ctx context.Context, database *sql.DB, migrations []stri
 	}
 	if err := transaction.Commit(); err != nil {
 		return false, fmt.Errorf("commit schema version %d: %w", nextVersion, err)
-	}
-	if currentVersion > 0 {
-		logger.Info("upgraded the database", "schema_version", nextVersion, "duration", time.Since(startedAt).Round(time.Second))
 	}
 	return true, nil
 }
