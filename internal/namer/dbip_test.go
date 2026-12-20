@@ -33,7 +33,8 @@ func TestDBIPNamesTheOwnersOfPublicIPv4Addresses(t *testing.T) {
 	}{
 		{"192.0.2.0", NetworkOwner{ASNumber: 64497, Name: "owner-2"}, true},
 		{"192.0.2.127", NetworkOwner{ASNumber: 64497, Name: "owner-2"}, true},
-		{"192.0.2.128", NetworkOwner{ASNumber: 64498, Name: "owner-3"}, true},
+		{"192.0.2.128", NetworkOwner{}, false},
+		{"192.0.2.192", NetworkOwner{ASNumber: 64498, Name: "owner-3"}, true},
 		{"198.51.100.7", NetworkOwner{ASNumber: 64497, Name: "owner-2"}, true},
 		{"::ffff:192.0.2.1", NetworkOwner{ASNumber: 64497, Name: "owner-2"}, true},
 		{"203.0.113.1", NetworkOwner{}, false},
