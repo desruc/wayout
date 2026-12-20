@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -111,5 +112,15 @@ func TestOpenDBIPReadsTheCompressedFileAndRefusesATruncatedOne(t *testing.T) {
 	}
 	if _, err := OpenDBIP(filepath.Join(folder, "missing.csv.gz")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("OpenDBIP of a missing file = %v, want an error that is fs.ErrNotExist, so Wayout can run without it", err)
+	}
+}
+
+func TestTheImageInstallsTheDatabaseWhereWayoutReadsIt(t *testing.T) {
+	dockerfile, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^COPY .* ` + regexp.QuoteMeta(DBIPPath) + `$`).Match(dockerfile) {
+		t.Errorf("the Dockerfile doesn't copy the DB-IP database to %s, where Wayout reads it, so the image would show no network owners", DBIPPath)
 	}
 }
