@@ -13,6 +13,7 @@ var (
 	remoteURL     = regexp.MustCompile(`(?i)([a-z]+:)?//[a-z0-9[][^\s"'()]*`)
 	pageReference = regexp.MustCompile(`(?:href|src)="([^"]+)"|from "\./([^"]+)"`)
 	chartTooltip  = regexp.MustCompile(`\btooltip\s*[:=.]\s*`)
+	outboundLink  = regexp.MustCompile(`<a href="https://[^"]+">`)
 )
 
 func TestPageInsertsDataOnlyAsText(t *testing.T) {
@@ -36,21 +37,28 @@ func TestChartTooltipsInsertDataOnlyAsText(t *testing.T) {
 func TestPageLoadsNothingFromOutsideTheServer(t *testing.T) {
 	for name, content := range ownFiles(t, ".html", ".css", ".js", ".svg") {
 		withoutSVGNamespace := strings.ReplaceAll(content, `xmlns="http://www.w3.org/2000/svg"`, "")
-		if match := remoteURL.FindString(withoutSVGNamespace); match != "" {
-			t.Errorf("%s refers to %s; the page must load everything from Wayout itself", name, match)
+		if match := remoteURL.FindString(withoutOutboundLinks(name, withoutSVGNamespace)); match != "" {
+			t.Errorf("%s refers to %s; the page must load everything from Wayout itself, and may only link to another site with a plain <a href=\"https://...\"> in its HTML", name, match)
 		}
 	}
 }
 
 func TestPageReferencesOnlyFilesItEmbeds(t *testing.T) {
 	for name, content := range ownFiles(t, ".html", ".js") {
-		for _, match := range pageReference.FindAllStringSubmatch(content, -1) {
+		for _, match := range pageReference.FindAllStringSubmatch(withoutOutboundLinks(name, content), -1) {
 			reference := match[1] + match[2]
 			if _, err := fs.Stat(Files(), path.Join(path.Dir(name), reference)); err != nil {
 				t.Errorf("%s refers to %s, which isn't embedded: %v", name, reference, err)
 			}
 		}
 	}
+}
+
+func withoutOutboundLinks(name, content string) string {
+	if path.Ext(name) != ".html" {
+		return content
+	}
+	return outboundLink.ReplaceAllString(content, "")
 }
 
 func ownFiles(t *testing.T, extensions ...string) map[string]string {

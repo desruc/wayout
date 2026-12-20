@@ -45,7 +45,13 @@ type routeProxy struct {
 type destination struct {
 	Protocol          conntrack.Protocol `json:"protocol"`
 	Destination       netip.AddrPort     `json:"destination"`
+	NetworkOwner      *networkOwner      `json:"network_owner,omitempty"`
 	ConnectionMinutes int                `json:"connection_minutes"`
+}
+
+type networkOwner struct {
+	ASNumber uint32 `json:"as_number"`
+	Name     string `json:"name"`
 }
 
 func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *http.Request) {
@@ -75,7 +81,7 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 	response := containerRows{
 		From:       from,
 		To:         to,
-		Host:       hostRow{TopDestinations: newDestinations(summariesByContainer[aggregate.HostContainerName].TopDestinations)},
+		Host:       hostRow{TopDestinations: endpoints.newDestinations(summariesByContainer[aggregate.HostContainerName].TopDestinations)},
 		Containers: make([]containerRow, 0, len(latestRoutes)),
 	}
 	for _, route := range latestRoutes {
@@ -84,7 +90,7 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 			LastSeenAt:         route.ObservedAt,
 			Route:              newContainerRoute(route.RouteSnapshot),
 			BypassDestinations: summariesByContainer[route.ContainerName].BypassDestinations,
-			TopDestinations:    newDestinations(summariesByContainer[route.ContainerName].TopDestinations),
+			TopDestinations:    endpoints.newDestinations(summariesByContainer[route.ContainerName].TopDestinations),
 		})
 	}
 	endpoints.writeJSON(writer, http.StatusOK, response)
@@ -101,14 +107,18 @@ func newContainerRoute(routeSnapshot store.RouteSnapshot) containerRoute {
 	return route
 }
 
-func newDestinations(storedDestinations []store.Destination) []destination {
+func (endpoints endpoints) newDestinations(storedDestinations []store.Destination) []destination {
 	destinations := make([]destination, 0, len(storedDestinations))
 	for _, storedDestination := range storedDestinations {
-		destinations = append(destinations, destination{
+		newDestination := destination{
 			Protocol:          storedDestination.Protocol,
 			Destination:       storedDestination.Address,
 			ConnectionMinutes: storedDestination.ConnectionCount,
-		})
+		}
+		if owner, found := endpoints.networkOwners.NetworkOwner(storedDestination.Address.Addr()); found {
+			newDestination.NetworkOwner = &networkOwner{ASNumber: owner.ASNumber, Name: owner.Name}
+		}
+		destinations = append(destinations, newDestination)
 	}
 	return destinations
 }

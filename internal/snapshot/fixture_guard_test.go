@@ -1,6 +1,8 @@
 package snapshot
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -18,7 +20,10 @@ import (
 	"github.com/desruc/wayout/internal/procfs"
 )
 
-const moduleRoot = "../.."
+const (
+	moduleRoot             = "../.."
+	networkOwnerNameFormat = "owner-%d"
+)
 
 func TestFixturesHoldOnlyStandInAddressesAndGenericNames(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(moduleRoot, "go.mod")); err != nil {
@@ -70,6 +75,8 @@ func TestFixtureGuardCatchesPublicAddressesAndOriginalNames(t *testing.T) {
 		{"docker/networks.json", `[{"Name": "media", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.0/16"}]}}]`},
 		{"docker/containers/1.json", `{"Name": "/media-server", "HostConfig": {"NetworkMode": "bridge"}, "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.17.0.2"}}}}`},
 		{"docker/containers/2.json", `{"Name": "/app-1", "HostConfig": {"NetworkMode": "bridge"}, "Config": {"Env": ["HTTP_PROXY=http://proxy.example.com:3128"]}}`},
+		{"dbip-asn-lite.csv", `192.0.2.0,192.0.2.255,64496,"Example Networks, Inc."` + "\n"},
+		{"dbip-asn-lite.csv", "1.0.0.0,1.0.0.255,64496,owner-1\n"},
 	}
 	for _, planted := range plantedFixtures {
 		if problems := fixtureProblems(planted.path, []byte(planted.contents)); len(problems) == 0 {
@@ -97,7 +104,7 @@ func fixtureProblems(fixturePath string, contents []byte) []string {
 		return append(problems, err.Error())
 	}
 	for _, originalName := range originalNames {
-		problems = append(problems, fmt.Sprintf("holds the name %q: fixtures may hold only the names the sanitiser writes, so write the data with `wayout snapshot` or `wayout sanitise`, or rename it by hand to a name the sanitiser keeps or one of the name formats in sanitise.go", originalName))
+		problems = append(problems, fmt.Sprintf("holds the name %q: fixtures may hold only the names the sanitiser writes, so write the data with `wayout snapshot` or `wayout sanitise`, or rename it by hand to a name the sanitiser keeps, one of the name formats in sanitise.go, or owner-<n> for a network owner", originalName))
 	}
 	return problems
 }
@@ -183,6 +190,19 @@ func originalNamesIn(fixturePath string, contents []byte) ([]string, error) {
 		})
 		if err != nil {
 			return nil, fmt.Errorf("can't check its proxy host names: %w", err)
+		}
+
+	case filepath.Ext(fileName) == ".csv":
+		ownerRecords := csv.NewReader(bytes.NewReader(contents))
+		ownerRecords.FieldsPerRecord = 4
+		records, err := ownerRecords.ReadAll()
+		if err != nil {
+			return nil, fmt.Errorf("can't be read as a DB-IP network-owner database to check its names: %w", err)
+		}
+		for _, record := range records {
+			if !matchesFormat(record[3], networkOwnerNameFormat) {
+				originalNames = append(originalNames, record[3])
+			}
 		}
 
 	default:

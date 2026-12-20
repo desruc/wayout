@@ -258,11 +258,19 @@ function destinationsCell(destinations) {
     const minutes = element("span", "destination-minutes", connectionMinutesFormat.format(destination.connection_minutes));
     minutes.title = `${destination.connection_minutes} connection-minutes`;
     minutes.append(element("span", "visually-hidden", " connection-minutes"));
+    const where = element("span", "destination-where");
     const address = element("span", "address");
     const portStartIndex = destination.destination.lastIndexOf(":") + 1;
     address.append(destination.destination.slice(0, portStartIndex), element("wbr"), destination.destination.slice(portStartIndex));
+    where.append(address);
+    if (destination.network_owner) {
+      const networkOwner = element("span", "destination-owner", destination.network_owner.name);
+      networkOwner.title = `${destination.network_owner.name}, AS${destination.network_owner.as_number}`;
+      networkOwner.append(element("span", "destination-as-number", ` AS${destination.network_owner.as_number}`));
+      where.append(networkOwner);
+    }
     item.append(
-      address,
+      where,
       element("span", "destination-protocol", destination.protocol),
       meter,
       minutes,

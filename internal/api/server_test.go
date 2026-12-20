@@ -13,6 +13,7 @@ import (
 
 	"github.com/desruc/wayout/internal/config"
 	"github.com/desruc/wayout/internal/logging"
+	"github.com/desruc/wayout/internal/namer"
 )
 
 var discardLogger = slog.New(slog.DiscardHandler)
@@ -57,7 +58,7 @@ func TestListenFailsWhenThePortIsTaken(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = takenListener.Close() })
 
-	_, err = Listen(config.Config{Listen: takenListener.Addr().String()}, nil, discardLogger)
+	_, err = Listen(config.Config{Listen: takenListener.Addr().String()}, nil, namer.Unnamed{}, discardLogger)
 
 	if err == nil || !strings.Contains(err.Error(), "set WAYOUT_LISTEN to a free port") {
 		t.Errorf("error = %v, want one that says to set WAYOUT_LISTEN", err)
@@ -65,7 +66,7 @@ func TestListenFailsWhenThePortIsTaken(t *testing.T) {
 }
 
 func TestServeFinishesRunningRequestsWhenStopped(t *testing.T) {
-	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, discardLogger)
+	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, namer.Unnamed{}, discardLogger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestServeFinishesRunningRequestsWhenStopped(t *testing.T) {
 
 func TestServeLogsHTTPErrorsWithoutTheClientAddress(t *testing.T) {
 	var output bytes.Buffer
-	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, logging.New(&output, slog.LevelInfo))
+	server, err := Listen(config.Config{Listen: "127.0.0.1:0"}, nil, namer.Unnamed{}, logging.New(&output, slog.LevelInfo))
 	if err != nil {
 		t.Fatal(err)
 	}

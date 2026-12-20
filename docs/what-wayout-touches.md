@@ -39,6 +39,12 @@ probably not running with `--pid=host`, and would see only the host. They
 check this before opening the database, so a run without `--pid=host`
 leaves `WAYOUT_DATA_DIR` as it was.
 
+`wayout run` also reads `/usr/share/wayout/dbip-asn-lite.csv.gz` once, at
+startup: the [network-owner database](#network-owners) built into the image.
+Without it, as when Wayout runs outside the image, it logs that destinations
+show without network owners and carries on. If the file is there but can't be
+read, `wayout run` refuses to start.
+
 `wayout sanitise <raw-folder> <folder>` reads a raw snapshot that
 `wayout snapshot --raw` wrote: the files listed under "Files written" below,
 in `<raw-folder>`. It reads nothing else and doesn't change them.
@@ -103,9 +109,9 @@ front of it before you expose it any further.
 | `GET /` | The page, and the HTML, CSS and JavaScript files it loads, along with Apache ECharts and its licences under `/vendor/echarts/`. They're built into the binary and are the same for every server. |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
 | `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or not probed). For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
-| `GET /api/containers` | For the range in `since` (`1h`, `24h`, `7d` or `30d`, and `24h` without it): each container seen in it by name, when it was last seen, its latest route (with the proxy's container, address and port, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol and that count). The host's top destinations are listed separately, as the host. |
+| `GET /api/containers` | For the range in `since` (`1h`, `24h`, `7d` or `30d`, and `24h` without it): each container seen in it by name, when it was last seen, its latest route (with the proxy's container, address and port, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol, that count, and for a public address the [network that owns it](#network-owners), by name and AS number). The host's top destinations are listed separately, as the host. |
 | `GET /api/containers/{name}/traffic` | For the range in `since`, the bytes the container's network namespace received and sent, added up in buckets of 1 minute (`1h`), 15 minutes (`24h`), 1 hour (`7d`) or 6 hours (`30d`), and for a VPN container the bytes through its tunnel separately. A bucket with nothing recorded has no byte counts. `404` for a name Wayout hasn't recorded, and for the host. |
-| `GET /api/flows` | For the range in `since`, each container seen in it with its latest route (as in `/api/containers`), and its 10 destinations with the most connection-minutes (plus its proxy, if it uses one that isn't among them), with how many other destinations it had and their connection-minutes added up. The host's are listed separately, as the host. A VPN container's destinations are only those outside its tunnel, such as the tunnel's own connection to the VPN server, and a container using a proxy shows the proxy as its destination, because Wayout never records what goes through either. |
+| `GET /api/flows` | For the range in `since`, each container seen in it with its latest route (as in `/api/containers`), and its 10 destinations with the most connection-minutes (plus its proxy, if it uses one that isn't among them), with how many other destinations it had and their connection-minutes added up. Each destination has its network owner, as in `/api/containers`. The host's are listed separately, as the host. A VPN container's destinations are only those outside its tunnel, such as the tunnel's own connection to the VPN server, and a container using a proxy shows the proxy as its destination, because Wayout never records what goes through either. |
 
 These answers include container names, the Docker addresses of proxies,
 exit IPs and the public addresses containers connect to, which is what the
@@ -113,7 +119,13 @@ page shows. They never include anything Wayout doesn't store, such as
 environment variables.
 
 The page loads everything from Wayout itself: no fonts, scripts, images or
-anything else from another server, and no analytics. Its files are sent with
+anything else from another server, and no analytics. Its only links to
+another site are the credit for the network-owner database at the bottom, to
+`https://db-ip.com` and to the CC BY 4.0 licence on
+`https://creativecommons.org`. They're plain links: the browser contacts
+those sites only if you click one, and the page's `Referrer-Policy:
+no-referrer` stops the browser telling them which page, and so which server
+address, you came from. Its files are sent with
 the content security policy `default-src 'self'; img-src 'self' data:`, so
 the browser refuses to load a file from any other address, or to let the
 page's scripts fetch from one, even if a later change tried to. While it's
@@ -305,6 +317,46 @@ the endpoint is probed again.
 With `WAYOUT_PROXY_PROBE=false`, Wayout connects to neither the endpoint nor
 any provider, and the result is "not probed", meaning the endpoint may be a
 proxy.
+
+## Network owners
+
+The page names the network that owns each public destination, such as an
+ISP, a hosting company or a CDN, with its AS number. Wayout looks this up in
+DB-IP's free [IP to ASN Lite](https://db-ip.com/db/download/ip-to-asn-lite)
+database, which is built into the Docker image, and never over the network:
+no lookups, no reverse DNS, and no request to DB-IP or anyone else while it
+runs. Reverse DNS is left out on purpose, because it would send each
+destination to the DNS resolver.
+
+- **When it's fetched:** once, when the image is built, by the machine
+  building it: GitHub's for the published image, or yours if you build the
+  image yourself. It comes from
+  `https://download.db-ip.com/free/dbip-asn-lite-<year>-<month>.csv.gz`.
+  DB-IP publishes a new file at the start of each month. The build takes the
+  current month's, or last month's if this month's isn't out yet, and fails
+  rather than build an image with a missing, cut-short or unreadable file. A
+  build of your own reuses Docker's cached download until you clear the
+  build cache or build with `--no-cache`.
+- **What DB-IP learns:** the public IP address of the machine building the
+  image, that it downloaded the file with `curl`, and when. For the published
+  image that's GitHub's, so DB-IP learns nothing about you or the server
+  Wayout runs on. If you build the image yourself, it's your own
+  connection's address.
+- **What's in the image:** the file as downloaded, at
+  `/usr/share/wayout/dbip-asn-lite.csv.gz`, and
+  `/usr/share/wayout/dbip-asn-lite-source.txt` with the month of the release,
+  the address it came from, when, and its SHA-256. The image isn't rebuilt
+  each month, so the names are as of the image's build. Read the file with
+  `docker cp wayout:/usr/share/wayout/dbip-asn-lite-source.txt -`, which
+  prints it inside a tar archive.
+- Wayout uses its IPv4 ranges only. Private, loopback, carrier-grade NAT and
+  other non-public addresses never get an owner, even if the file lists one.
+  Documentation addresses aren't in the file, so they don't either.
+- Loading it at startup takes about a quarter of a second, and Wayout uses
+  about 25 MB more memory with it than without.
+
+The database is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+which asks for credit, so the page links to DB-IP at the bottom.
 
 ## Files written
 

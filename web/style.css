@@ -247,6 +247,18 @@ p {
   padding: 2rem 1.5rem 4rem;
 }
 
+.credits {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 2rem;
+  color: var(--ink-faint);
+  font-size: 0.78rem;
+}
+
+.credits a {
+  color: inherit;
+}
+
 .notice {
   margin-bottom: 1.25rem;
   padding: 0.7rem 1rem;
