@@ -328,14 +328,20 @@ no lookups, no reverse DNS, and no request to DB-IP or anyone else while it
 runs. Reverse DNS is left out on purpose, because it would send each
 destination to the DNS resolver.
 
-- **When it's fetched:** once, when the image is built, by the build machine
-  (GitHub's for the published image), from
+- **When it's fetched:** once, when the image is built, by the machine
+  building it: GitHub's for the published image, or yours if you build the
+  image yourself. It comes from
   `https://download.db-ip.com/free/dbip-asn-lite-<year>-<month>.csv.gz`.
   DB-IP publishes a new file at the start of each month. The build takes the
   current month's, or last month's if this month's isn't out yet, and fails
-  rather than build an image with a missing, cut-short or unreadable file.
-- **What DB-IP learns:** that the build machine downloaded the file, and
-  when. Nothing about the server Wayout runs on.
+  rather than build an image with a missing, cut-short or unreadable file. A
+  build of your own reuses Docker's cached download until you clear the
+  build cache or build with `--no-cache`.
+- **What DB-IP learns:** the public IP address of the machine building the
+  image, that it downloaded the file with `curl`, and when. For the published
+  image that's GitHub's, so DB-IP learns nothing about you or the server
+  Wayout runs on. If you build the image yourself, it's your own
+  connection's address.
 - **What's in the image:** the file as downloaded, at
   `/usr/share/wayout/dbip-asn-lite.csv.gz`, and
   `/usr/share/wayout/dbip-asn-lite-source.txt` with the month of the release,
