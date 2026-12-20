@@ -80,6 +80,16 @@ Probes and exit-IP checks are the only requests Wayout sends outside the
 server. [What Wayout touches](docs/what-wayout-touches.md#outbound-requests)
 lists the default providers and what each request reveals.
 
+### Network owners
+
+The page names the network that owns each public destination, with its AS
+number, from DB-IP's free IP to ASN Lite database. The database is
+downloaded when the image is built and read from the image, so Wayout never
+looks a destination up over the network. [What Wayout
+touches](docs/what-wayout-touches.md#network-owners) says where it comes
+from. Running Wayout outside the image, such as with `go run`, works the
+same without the names.
+
 ### Seeing what it sees
 
 To print what Wayout sees right now, run `wayout dump` in the container:
@@ -99,3 +109,7 @@ contains IP addresses, so treat it like the database.
 ## Licence
 
 [MIT](LICENSE)
+
+The Docker image also contains [IP to ASN Lite](https://db-ip.com/db/download/ip-to-asn-lite)
+by [DB-IP](https://db-ip.com), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
