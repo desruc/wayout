@@ -5,7 +5,6 @@ export function chartColors() {
     fontText: read("--font-text"),
     ink: read("--ink"),
     surface: read("--surface"),
-    rule: read("--rule"),
     ruleStrong: read("--rule-strong"),
     lineDirect: read("--line-direct"),
     lineVPN: read("--line-vpn"),
@@ -20,7 +19,6 @@ export function textTooltip(trigger, colors, buildContent) {
   return {
     trigger,
     appendTo: "body",
-    className: "chart-tooltip",
     transitionDuration: 0,
     padding: [6, 10],
     backgroundColor: colors.surface,
