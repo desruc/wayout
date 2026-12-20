@@ -5,15 +5,33 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 )
 
-func migrate(ctx context.Context, database *sql.DB, migrations []string) error {
+func migrate(ctx context.Context, database *sql.DB, migrations []string, logger *slog.Logger) error {
+	var startingVersion int
+	if err := database.QueryRowContext(ctx, "PRAGMA user_version").Scan(&startingVersion); err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	upgrading := startingVersion > 0 && startingVersion < len(migrations)
+	if upgrading {
+		logger.Info("upgrading the database for this version of Wayout, which can take a few minutes on a large one; until it finishes, Wayout records nothing and serves no page, and if it's stopped, the upgrade starts again at the next start", "from_schema_version", startingVersion, "to_schema_version", len(migrations))
+	}
+	startedAt := time.Now()
 	for {
 		applied, err := applyNextMigration(ctx, database, migrations)
-		if err != nil || !applied {
+		if err != nil {
 			return err
 		}
+		if !applied {
+			break
+		}
 	}
+	if upgrading {
+		logger.Info("upgraded the database", "schema_version", len(migrations), "duration", time.Since(startedAt).Round(time.Second))
+	}
+	return nil
 }
 
 func applyNextMigration(ctx context.Context, database *sql.DB, migrations []string) (applied bool, err error) {

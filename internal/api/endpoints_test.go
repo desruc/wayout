@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -213,7 +214,7 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	if err != nil {
 		t.Fatalf("attribution.Read: %v", err)
 	}
-	database, err := store.Open(t.Context(), t.TempDir())
+	database, err := store.Open(t.Context(), t.TempDir(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
@@ -227,11 +228,9 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	for minuteIndex := range 2 {
 		minuteStart := fixtureNow.Truncate(time.Minute).Add(time.Duration(minuteIndex-2) * time.Minute)
 		aggregator.Add(aggregate.Sample{Time: minuteStart, Connections: connections})
-		if err := database.WriteRoutes(t.Context(), minuteStart, routeSnapshots); err != nil {
-			t.Fatalf("WriteRoutes: %v", err)
-		}
 	}
 	for _, minute := range aggregator.TakeAllMinutes() {
+		minute.Routes = routeSnapshots
 		if err := database.WriteMinute(t.Context(), minute); err != nil {
 			t.Fatalf("WriteMinute: %v", err)
 		}

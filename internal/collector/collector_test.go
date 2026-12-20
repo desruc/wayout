@@ -113,6 +113,11 @@ func TestRunRecordsEveryMinuteAndTheUnfinishedMinuteOnShutdown(t *testing.T) {
 			minuteRow("app-1", minuteSeconds[2], "6000 600"),
 			minuteRow("app-1", minuteSeconds[3], "3000 300"),
 		}
+		startDay := start.Unix() - start.Unix()%86400
+		wantDays := []string{
+			minuteRow("app-1", startDay, "172.18.0.2:8888 4 4"),
+			minuteRow("app-1", startDay, "203.0.113.10:443 4 4"),
+		}
 		for _, check := range []struct {
 			query string
 			want  []string
@@ -120,6 +125,7 @@ func TestRunRecordsEveryMinuteAndTheUnfinishedMinuteOnShutdown(t *testing.T) {
 			{"SELECT concat_ws(' ', container.name, observed_at, kind, coalesce(namespace.name, proxy_address)) FROM route_snapshots JOIN containers AS container ON container.id = container_id LEFT JOIN containers AS namespace ON namespace.id = namespace_container_id ORDER BY 1", wantRoutes},
 			{"SELECT concat_ws(' ', name, minute, destination_address || ':' || destination_port, connection_count) FROM connections_minute JOIN containers ON id = container_id ORDER BY 1", wantDestinations},
 			{"SELECT concat_ws(' ', name, minute, received_bytes, transmitted_bytes) FROM traffic_minute JOIN containers ON id = container_id ORDER BY 1", wantTraffic},
+			{"SELECT concat_ws(' ', name, day, destination_address || ':' || destination_port, connection_minutes, proxied_connection_minutes) FROM connections_day JOIN containers ON id = container_id ORDER BY 1", wantDays},
 		} {
 			if got := queryStrings(t, dataDir, check.query); !slices.Equal(got, check.want) {
 				t.Errorf("%s =\n%v\nwant\n%v", check.query, strings.Join(got, "\n"), strings.Join(check.want, "\n"))
@@ -326,7 +332,7 @@ func testCollector(sampler Sampler) *Collector {
 func openStore(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	dataDir := t.TempDir()
-	database, err := store.Open(t.Context(), dataDir)
+	database, err := store.Open(t.Context(), dataDir, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

@@ -274,25 +274,35 @@ func (collection *collection) recentConnectionList() []attribution.Connection {
 }
 
 func (collection *collection) finishMinute(ctx context.Context, minute time.Time, completedMinutes []store.Minute) {
+	var classifiedRoutes []routes.Route
+	if !minute.IsZero() {
+		classifiedRoutes = collection.classify()
+		completedMinutes = collection.withRoutes(completedMinutes, minute, classifiedRoutes)
+	}
 	for _, completedMinute := range completedMinutes {
 		if err := collection.store.WriteMinute(ctx, completedMinute); err != nil {
-			collection.logger.Error("lost a minute of traffic and connections, because writing it failed", "minute", completedMinute.Start, "error", err)
+			collection.logger.Error("lost a minute of routes, traffic and connections, because writing it failed", "minute", completedMinute.Start, "error", err)
 		}
 	}
 	if minute.IsZero() {
 		return
 	}
-
-	classifiedRoutes := collection.classify()
-	routeSnapshots, err := routes.Snapshots(classifiedRoutes)
-	if err == nil {
-		err = collection.store.WriteRoutes(ctx, minute, routeSnapshots)
-	}
-	if err != nil {
-		collection.logger.Error("lost a minute of routes, because writing them failed", "minute", minute, "error", err)
-	}
 	collection.logRouteChanges(classifiedRoutes)
 	collection.publishExitIPRoutes(classifiedRoutes)
+}
+
+func (collection *collection) withRoutes(completedMinutes []store.Minute, minute time.Time, classifiedRoutes []routes.Route) []store.Minute {
+	routeSnapshots, err := routes.Snapshots(classifiedRoutes)
+	if err != nil {
+		collection.logger.Error("lost a minute of routes, because listing them failed", "minute", minute, "error", err)
+		return completedMinutes
+	}
+	minuteIndex := slices.IndexFunc(completedMinutes, func(completedMinute store.Minute) bool { return completedMinute.Start.Equal(minute) })
+	if minuteIndex < 0 {
+		completedMinutes, minuteIndex = append(completedMinutes, store.Minute{Start: minute}), len(completedMinutes)
+	}
+	completedMinutes[minuteIndex].Routes = routeSnapshots
+	return completedMinutes
 }
 
 func (collection *collection) classify() []routes.Route {
