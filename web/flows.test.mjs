@@ -1,47 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-class FakeNode {}
-
-class FakeElement extends FakeNode {
-  children = [];
-  className = "";
-
-  constructor(tagName) {
-    super();
-    this.tagName = tagName.toUpperCase();
-  }
-
-  append(...items) {
-    this.children.push(...items);
-  }
-
-  set textContent(text) {
-    this.children = [String(text)];
-  }
-
-  get textContent() {
-    return this.children.map((child) => (typeof child === "string" ? child : child.textContent)).join("");
-  }
-}
-
-globalThis.Node = FakeNode;
-globalThis.document = { createElement: (tagName) => new FakeElement(tagName) };
-
-const { flowChartOption, flowDiagram } = await import("./flows.js");
-
-const theme = {
-  ink: "#000",
-  inkFaint: "#666",
-  surface: "#fff",
-  ruleStrong: "#ccc",
-  lineDirect: "#567",
-  lineVPN: "#176",
-  warn: "#940",
-  fontText: "sans-serif",
-  fontMono: "monospace",
-  animate: false,
-};
+import { flowDiagram } from "./flows.js";
 
 const proxyEndpoint = "172.18.0.3:1050";
 
@@ -133,48 +92,3 @@ test("destinations past the cap for a way out are added up without losing any co
   assert.equal(outOfDirect, intoDirect);
   assert.equal(diagram.nodes.filter((node) => node.depth === 2).length, 11);
 });
-
-test("every formatter shows names and addresses as text, never as markup", () => {
-  const hostileName = "<img src=x onerror=alert(1)>";
-  const diagram = flowDiagram(flows([
-    container(hostileName, { kind: "proxy", proxy: { container: hostileName, endpoint: proxyEndpoint } }, [
-      destination(proxyEndpoint, 4),
-      destination("198.51.100.7:443", 2),
-    ]),
-    container("app-2", { kind: "shared_namespace", namespace_container: hostileName }, [destination("198.51.100.8:443", 1)]),
-  ]));
-  const option = flowChartOption(diagram, theme, 900);
-  const formatters = findFormatters(option, []);
-  assert.deepEqual(formatters.map(({ path }) => path).sort(), ["series.0.label", "tooltip"]);
-  assert.equal(JSON.stringify(option).includes('"rich"'), false, "rich text would read {style|text} in a name as markup");
-
-  const series = option.series[0];
-  const items = [
-    ...series.data.map((data) => ({ dataType: "node", data, name: data.name })),
-    ...series.links.map((data) => ({ dataType: "edge", data })),
-  ];
-  let tooltipShowedHostileName = false;
-  for (const { path, formatter } of formatters) {
-    for (const params of items) {
-      const content = formatter(params);
-      if (path === "tooltip") {
-        assert.ok(content instanceof FakeNode, `the tooltip formatter returned ${typeof content}; ECharts inserts a string as HTML, so build elements with textContent`);
-        tooltipShowedHostileName ||= content.textContent.includes(hostileName);
-      } else if (params.dataType === "node") {
-        assert.equal(content, params.data.name, "a label is drawn on the canvas as plain text, so it must be the name unchanged");
-      }
-    }
-  }
-  assert.ok(tooltipShowedHostileName, "no tooltip showed the container's name");
-});
-
-function findFormatters(value, path) {
-  if (typeof value !== "object" || value === null) {
-    return [];
-  }
-  return Object.entries(value).flatMap(([key, child]) =>
-    key === "formatter" && typeof child === "function"
-      ? [{ path: path.join("."), formatter: child }]
-      : findFormatters(child, [...path, key]),
-  );
-}

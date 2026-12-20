@@ -1,4 +1,4 @@
-import { loadECharts } from "./echarts.js";
+import { chartColors, onColorSchemeChange, textTooltip } from "./charts.js";
 import { onRangeChange, withSince } from "./range.js";
 import { element } from "./text.js";
 
@@ -37,10 +37,6 @@ export function setUpFlowDiagram(section) {
         throw new Error(`the flows answered ${response.status}`);
       }
       const flows = await response.json();
-      await loadECharts();
-      if (controller !== requestController) {
-        return;
-      }
       diagram = flowDiagram(flows);
       view.range.textContent = describeRange(flows.from, flows.to);
       view.failure.hidden = true;
@@ -78,8 +74,9 @@ export function setUpFlowDiagram(section) {
     renderedWidth = view.chart.clientWidth;
     view.chart.style.height = `${chartHeight(diagram)}px`;
     view.chart.setAttribute("aria-label", diagram.summary);
-    chart ??= globalThis.echarts.init(view.chart, null, { renderer: "canvas" });
-    chart.setOption(flowChartOption(diagram, readTheme(), renderedWidth), { notMerge: true });
+    chart ??= window.echarts.init(view.chart, null, { renderer: "canvas" });
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    chart.setOption(flowChartOption(diagram, chartColors(), renderedWidth, animate), { notMerge: true });
     chart.resize();
   }
 
@@ -89,7 +86,7 @@ export function setUpFlowDiagram(section) {
       refresh();
     }
   });
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+  onColorSchemeChange(render);
   new ResizeObserver(() => {
     if (!view.chart.hidden && view.chart.clientWidth !== renderedWidth) {
       render();
@@ -109,7 +106,7 @@ export function flowDiagram(flows) {
       destinations: flows.host.destinations,
       otherDestinations: flows.host.other_destinations,
       total: totalConnectionMinutes(flows.host.destinations, flows.host.other_destinations),
-      tooltip: [
+      details: [
         line("title", "This server"),
         line("note", hostNetworkNames.length > 0
           ? `The server itself, and the containers on its network: ${hostNetworkNames.join(", ")}.`
@@ -133,7 +130,7 @@ export function flowDiagram(flows) {
       destinations: container.destinations,
       otherDestinations: container.other_destinations,
       total,
-      tooltip: [line("title-address", container.name), line("note", `Route: ${routeDescription(container.route)}`)],
+      details: [line("title-address", container.name), line("note", `Route: ${routeDescription(container.route)}`)],
     });
   }
 
@@ -156,7 +153,7 @@ export function flowDiagram(flows) {
   });
 }
 
-export function flowChartOption(diagram, theme, width) {
+export function flowChartOption(diagram, colors, width, animate) {
   const wide = width >= wideLayoutMinimumWidth;
   const sideLabelWidth = Math.min(170, Math.floor(width / 5));
   const sideMargin = wide ? sideLabelWidth + 8 : 0;
@@ -166,33 +163,23 @@ export function flowChartOption(diagram, theme, width) {
     ? [sideLabelWidth, sideLabelWidth, sideLabelWidth]
     : [Math.floor(width * 0.3), Math.floor(width * 0.28), Math.floor(width / 2) - 2 * nodeWidth];
   const linkColors = {
-    direct: { color: theme.lineDirect, opacity: 0.4 },
-    vpn: { color: theme.lineVPN, opacity: 0.45 },
-    "possible-proxy": { color: theme.lineVPN, opacity: 0.18 },
-    "not-through-proxy": { color: theme.warn, opacity: 0.6 },
+    direct: { color: colors.lineDirect, opacity: 0.4 },
+    vpn: { color: colors.lineVPN, opacity: 0.45 },
+    "possible-proxy": { color: colors.lineVPN, opacity: 0.18 },
+    "not-through-proxy": { color: colors.statusWarn, opacity: 0.6 },
   };
-  const nodeColors = { direct: theme.lineDirect, vpn: theme.lineVPN, destination: theme.inkFaint, other: theme.ruleStrong };
+  const nodeColors = { direct: colors.lineDirect, vpn: colors.lineVPN, destination: colors.inkFaint, other: colors.ruleStrong };
 
   return {
-    animation: theme.animate,
+    animation: animate,
     animationDuration: 400,
     animationDurationUpdate: 300,
-    textStyle: { fontFamily: theme.fontText },
-    tooltip: {
-      trigger: "item",
-      confine: true,
-      className: "flow-tooltip",
-      transitionDuration: 0,
-      padding: [8, 10],
-      backgroundColor: theme.surface,
-      borderColor: theme.ruleStrong,
-      textStyle: { color: theme.ink, fontFamily: theme.fontText, fontSize: 12 },
-      formatter: (params) => tooltipContent(params.data.tooltip),
-    },
+    textStyle: { fontFamily: colors.fontText },
+    tooltip: textTooltip("item", colors, (params) => tooltipContent(params.data.details)),
     graphic: [
-      columnHeading("Container", wide ? sideMargin - 6 : 0, wide ? "right" : "left", theme),
-      columnHeading("Way out", middleX, "left", theme),
-      columnHeading("Destination", wide ? width - sideMargin + 6 : width, wide ? "left" : "right", theme),
+      columnHeading("Container", wide ? sideMargin - 6 : 0, wide ? "right" : "left", colors),
+      columnHeading("Way out", middleX, "left", colors),
+      columnHeading("Destination", wide ? width - sideMargin + 6 : width, wide ? "left" : "right", colors),
     ],
     series: [
       {
@@ -209,10 +196,10 @@ export function flowChartOption(diagram, theme, width) {
         emphasis: { focus: "trajectory", lineStyle: { opacity: 0.75 } },
         label: {
           formatter: (params) => params.data.name,
-          color: theme.ink,
+          color: colors.ink,
           fontSize: wide ? 12 : 11,
           overflow: "truncate",
-          textBorderColor: theme.surface,
+          textBorderColor: colors.surface,
           textBorderWidth: 3,
         },
         lineStyle: { curveness: 0.5 },
@@ -220,12 +207,12 @@ export function flowChartOption(diagram, theme, width) {
           id: node.id,
           name: node.name,
           depth: node.depth,
-          tooltip: node.tooltip,
+          details: node.details,
           itemStyle: { color: nodeColors[node.color], borderWidth: 0 },
           label: {
             position: labelPositions[node.depth],
             width: labelWidths[node.depth],
-            fontFamily: node.depth === 1 ? theme.fontText : theme.fontMono,
+            fontFamily: node.depth === 1 ? colors.fontText : colors.fontMono,
             fontWeight: node.depth === 1 ? 600 : 400,
           },
         })),
@@ -233,7 +220,7 @@ export function flowChartOption(diagram, theme, width) {
           source: link.source,
           target: link.target,
           value: link.value,
-          tooltip: link.tooltip,
+          details: link.details,
           lineStyle: linkColors[link.role],
         })),
       },
@@ -295,7 +282,7 @@ class FlowGraph {
         name: source.name,
         depth: 0,
         color: wayOutDescription(source.wayOut).kind,
-        tooltip: [...source.tooltip, line("value", formatConnectionMinutes(source.total))],
+        details: [...source.details, line("value", formatConnectionMinutes(source.total))],
       });
     }
     for (const sourceLink of this.sourceLinks.values()) {
@@ -304,7 +291,7 @@ class FlowGraph {
         target: sourceLink.wayOut.id,
         value: sourceLink.value,
         role: sourceLink.role,
-        tooltip: [
+        details: [
           line("title", `${sourceLink.source.name} → ${sourceLink.wayOut.name}`),
           ...sourceLinkNotes(sourceLink),
           line("value", formatConnectionMinutes(sourceLink.value)),
@@ -319,7 +306,7 @@ class FlowGraph {
         name: wayOut.name,
         depth: 1,
         color: wayOut.kind,
-        tooltip: [
+        details: [
           line("title", wayOut.name),
           line("note", wayOut.kind === "direct"
             ? "Out of this server's own connection."
@@ -347,7 +334,7 @@ class FlowGraph {
             name: protocol === "tcp" ? address : `${address} ${protocol.toUpperCase()}`,
             depth: 2,
             color: "destination",
-            tooltip: [
+            details: [
               line("title-address", address),
               line("note", protocol.toUpperCase()),
               line("value", formatConnectionMinutes(this.destinationTotal(protocol, address))),
@@ -372,7 +359,7 @@ class FlowGraph {
           name: `Others · ${wayOut.name}`,
           depth: 2,
           color: "other",
-          tooltip: [
+          details: [
             line("title", `Other destinations · ${wayOut.name}`),
             line("note", `Everything past the ${destinationsPerWayOut} shown for this way out, and past each container's top ${destinationsPerWayOut}, added up.`),
             line("value", formatConnectionMinutes(otherTotal)),
@@ -495,7 +482,7 @@ function destinationLink(wayOut, target, targetName, role, value) {
     target,
     value,
     role,
-    tooltip: [line("title", `${wayOut.name} → ${targetName}`), ...notes, line("value", formatConnectionMinutes(value))],
+    details: [line("title", `${wayOut.name} → ${targetName}`), ...notes, line("value", formatConnectionMinutes(value))],
   };
 }
 
@@ -507,13 +494,13 @@ function tooltipContent(lines) {
   return content;
 }
 
-function columnHeading(text, x, align, theme) {
+function columnHeading(text, x, align, colors) {
   return {
     type: "text",
     x,
     y: 4,
     silent: true,
-    style: { text: text.toUpperCase(), fill: theme.inkFaint, fontFamily: theme.fontText, fontSize: 11, fontWeight: 600, align, verticalAlign: "top" },
+    style: { text: text.toUpperCase(), fill: colors.inkFaint, fontFamily: colors.fontText, fontSize: 11, fontWeight: 600, align, verticalAlign: "top" },
   };
 }
 
@@ -588,23 +575,6 @@ function membershipLine(label, names) {
     paragraph.append(element("span", "address", name));
   });
   return paragraph;
-}
-
-function readTheme() {
-  const style = getComputedStyle(document.documentElement);
-  const read = (name) => style.getPropertyValue(name).trim();
-  return {
-    ink: read("--ink"),
-    inkFaint: read("--ink-faint"),
-    surface: read("--surface"),
-    ruleStrong: read("--rule-strong"),
-    lineDirect: read("--line-direct"),
-    lineVPN: read("--line-vpn"),
-    warn: read("--status-warn"),
-    fontText: read("--font-text"),
-    fontMono: read("--font-mono"),
-    animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  };
 }
 
 function chartHeight(diagram) {

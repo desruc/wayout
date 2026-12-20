@@ -3,11 +3,14 @@ export function chartColors() {
   const read = (name) => style.getPropertyValue(name).trim();
   return {
     fontText: read("--font-text"),
+    fontMono: read("--font-mono"),
     ink: read("--ink"),
+    inkFaint: read("--ink-faint"),
     surface: read("--surface"),
     ruleStrong: read("--rule-strong"),
     lineDirect: read("--line-direct"),
     lineVPN: read("--line-vpn"),
+    statusWarn: read("--status-warn"),
   };
 }
 
