@@ -52,7 +52,7 @@ func ReadDBIP(reader io.Reader) (*DBIP, error) {
 	records.ReuseRecord = true
 
 	database := &DBIP{}
-	ownerIndexes := map[NetworkOwner]uint32{}
+	ownerIndexByASNumber := map[uint32]uint32{}
 	for {
 		record, err := records.Read()
 		if errors.Is(err, io.EOF) {
@@ -91,13 +91,11 @@ func ReadDBIP(reader io.Reader) (*DBIP, error) {
 		if len(database.ranges) > 0 && parsedRange.first <= database.ranges[len(database.ranges)-1].last {
 			return nil, fmt.Errorf("line %d: range from %s overlaps or comes before the one above it, so the ranges aren't in order", line, record[0])
 		}
-		owner := NetworkOwner{ASNumber: uint32(asNumber), Name: record[3]}
-		ownerIndex, known := ownerIndexes[owner]
-		if !known {
-			owner.Name = strings.Clone(owner.Name)
+		ownerIndex, known := ownerIndexByASNumber[uint32(asNumber)]
+		if !known || database.owners[ownerIndex].Name != record[3] {
 			ownerIndex = uint32(len(database.owners))
-			ownerIndexes[owner] = ownerIndex
-			database.owners = append(database.owners, owner)
+			ownerIndexByASNumber[uint32(asNumber)] = ownerIndex
+			database.owners = append(database.owners, NetworkOwner{ASNumber: uint32(asNumber), Name: strings.Clone(record[3])})
 		}
 		parsedRange.ownerIndex = ownerIndex
 		database.ranges = append(database.ranges, parsedRange)
@@ -105,8 +103,6 @@ func ReadDBIP(reader io.Reader) (*DBIP, error) {
 	if len(database.ranges) == 0 {
 		return nil, errors.New("holds no IPv4 ranges")
 	}
-	database.ranges = slices.Clone(database.ranges)
-	database.owners = slices.Clone(database.owners)
 	return database, nil
 }
 

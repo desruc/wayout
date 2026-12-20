@@ -85,7 +85,7 @@ func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.
 	}
 	wantAppDestinations := []destination{
 		{Protocol: conntrack.ProtocolTCP, Destination: fixtureProxyAddress, ConnectionMinutes: 4},
-		{Protocol: conntrack.ProtocolTCP, Destination: netip.MustParseAddrPort("198.51.100.50:443"), NetworkOwner: &networkOwner{ASNumber: 64497, Name: "owner-2"}, ConnectionMinutes: 1},
+		{Protocol: conntrack.ProtocolTCP, Destination: netip.MustParseAddrPort("198.51.100.50:443"), NetworkOwner: &networkOwner{ASNumber: 64497, Name: "owner-5"}, ConnectionMinutes: 1},
 	}
 	if got := rowsByName["app-6"].TopDestinations; !reflect.DeepEqual(got, wantAppDestinations) {
 		t.Errorf("app-6 top destinations = %+v, want %+v", got, wantAppDestinations)

@@ -144,9 +144,6 @@ func loadNetworkOwners(logger *slog.Logger) (namer.Namer, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Reading the file allocates several times what the database keeps, and
-	// Go would otherwise hold on to that memory for a while after it's freed.
-	debug.FreeOSMemory()
 	logger.Info("naming network owners from DB-IP's IP to ASN Lite", "ranges", database.RangeCount(), "took", time.Since(loadStartedAt).Round(time.Millisecond))
 	return database, nil
 }
