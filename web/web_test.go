@@ -12,12 +12,23 @@ var (
 	htmlInsertion = regexp.MustCompile(`\.innerHTML|\.outerHTML|insertAdjacentHTML|setHTMLUnsafe|document\.write|createContextualFragment|DOMParser`)
 	remoteURL     = regexp.MustCompile(`(?i)([a-z]+:)?//[a-z0-9[][^\s"'()]*`)
 	pageReference = regexp.MustCompile(`(?:href|src)="([^"]+)"|from "\./([^"]+)"`)
+	chartTooltip  = regexp.MustCompile(`\btooltip\s*[:=.]\s*`)
 )
 
 func TestPageInsertsDataOnlyAsText(t *testing.T) {
 	for name, content := range ownFiles(t, ".js") {
 		if match := htmlInsertion.FindString(content); match != "" {
 			t.Errorf("%s uses %s; container names and addresses come from the API, so build elements and set textContent instead", name, match)
+		}
+	}
+}
+
+func TestChartTooltipsInsertDataOnlyAsText(t *testing.T) {
+	for name, content := range ownFiles(t, ".js") {
+		for _, location := range chartTooltip.FindAllStringIndex(content, -1) {
+			if !strings.HasPrefix(content[location[1]:], "textTooltip(") {
+				t.Errorf("%s sets a chart tooltip with %q; ECharts inserts a tooltip formatter's string as HTML, so build tooltips with textTooltip from charts.js, which only takes elements", name, content[location[0]:min(location[1]+20, len(content))])
+			}
 		}
 	}
 }

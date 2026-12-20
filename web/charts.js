@@ -1,0 +1,38 @@
+export function chartColors() {
+  const style = getComputedStyle(document.documentElement);
+  const read = (name) => style.getPropertyValue(name).trim();
+  return {
+    fontText: read("--font-text"),
+    ink: read("--ink"),
+    surface: read("--surface"),
+    rule: read("--rule"),
+    ruleStrong: read("--rule-strong"),
+    lineDirect: read("--line-direct"),
+    lineVPN: read("--line-vpn"),
+  };
+}
+
+export function onColorSchemeChange(listener) {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", listener);
+}
+
+export function textTooltip(colors, buildContent) {
+  return {
+    trigger: "axis",
+    appendTo: "body",
+    className: "chart-tooltip",
+    transitionDuration: 0,
+    padding: [6, 10],
+    backgroundColor: colors.surface,
+    borderColor: colors.ruleStrong,
+    textStyle: { color: colors.ink, fontFamily: colors.fontText, fontSize: 12 },
+    axisPointer: { type: "line", lineStyle: { color: colors.ruleStrong, width: 1 } },
+    formatter: (params) => {
+      const content = buildContent(params);
+      if (!(content instanceof Node)) {
+        throw new TypeError("a chart tooltip must be built from elements with textContent, because ECharts inserts a string as HTML");
+      }
+      return content;
+    },
+  };
+}
