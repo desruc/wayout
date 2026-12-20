@@ -49,12 +49,7 @@ func (store *Store) LatestRoutes(ctx context.Context, from, to time.Time) ([]Obs
 const routeInsertion = `
 INSERT INTO route_snapshots (container_id, observed_at, kind, namespace_container_id, proxy_address, proxy_container_id, proxy_verdict)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (container_id, observed_at) DO UPDATE SET
-	kind = excluded.kind,
-	namespace_container_id = excluded.namespace_container_id,
-	proxy_address = excluded.proxy_address,
-	proxy_container_id = excluded.proxy_container_id,
-	proxy_verdict = excluded.proxy_verdict`
+ON CONFLICT (container_id, observed_at) DO NOTHING`
 
 const observedRouteColumns = `
 SELECT container.name, route.observed_at, route.kind, namespace.name, route.proxy_address, proxy.name, route.proxy_verdict

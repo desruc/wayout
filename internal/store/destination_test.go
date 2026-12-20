@@ -106,7 +106,7 @@ func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *
 	const minuteCount = 4 * 24 * 60
 	addresses := []string{"198.51.100.1:443", "198.51.100.2:443", "192.168.1.1:53", "172.18.0.5:8888", "203.0.113.9:51820"}
 	var written []Minute
-	for minuteIndex := 0; minuteIndex < minuteCount; minuteIndex += 1 + random.IntN(90) {
+	for minuteIndex := 0; minuteIndex < minuteCount; {
 		minute := Minute{Start: firstMinute.Add(time.Duration(minuteIndex) * time.Minute)}
 		for _, containerName := range []string{"app-1", "app-2"} {
 			routeKind := []string{"direct", "proxy", "possible_proxy"}[random.IntN(3)]
@@ -125,6 +125,9 @@ func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *
 			t.Fatalf("WriteMinute: %v", err)
 		}
 		written = append(written, minute)
+		if random.IntN(4) != 0 {
+			minuteIndex += 1 + random.IntN(90)
+		}
 	}
 	lastMinute := firstMinute.Add(minuteCount * time.Minute)
 
@@ -146,13 +149,16 @@ func TestSummariseDestinationsMatchesTheMinutesOverAnyRangeAndAfterRetention(t *
 		}
 	}
 
+	checkDayTotals(t, store, written)
 	checkRandomRanges(t, firstMinute, written)
 
 	cutoff := firstMinute.Add(30*time.Hour + 17*time.Minute)
 	if err := store.DeleteBefore(t.Context(), cutoff); err != nil {
 		t.Fatalf("DeleteBefore: %v", err)
 	}
-	checkRandomRanges(t, firstMinute, slices.DeleteFunc(written, func(minute Minute) bool { return minute.Start.Before(cutoff) }))
+	kept := slices.DeleteFunc(written, func(minute Minute) bool { return minute.Start.Before(cutoff) })
+	checkDayTotals(t, store, kept)
+	checkRandomRanges(t, firstMinute, kept)
 }
 
 func TestMigrationAddsUpTheDaysOfExistingMinutes(t *testing.T) {
@@ -207,6 +213,7 @@ func summariseMinutes(minutes []Minute, from, to time.Time, topDestinationLimit 
 		protocol      conntrack.Protocol
 		address       netip.AddrPort
 	}
+	routeKinds := storedRouteKinds(minutes)
 	connectionMinutes, proxied := map[key]int{}, map[key]bool{}
 	for _, minute := range minutes {
 		if minute.Start.Before(from) || !minute.Start.Before(to) {
@@ -215,8 +222,8 @@ func summariseMinutes(minutes []Minute, from, to time.Time, topDestinationLimit 
 		for _, destination := range minute.Destinations {
 			destinationKey := key{destination.ContainerName, destination.Protocol, destination.Address}
 			connectionMinutes[destinationKey] += destination.ConnectionCount
-			for _, route := range minute.Routes {
-				proxied[destinationKey] = proxied[destinationKey] || route.ContainerName == destination.ContainerName && route.Kind != "direct"
+			if routeKind := routeKinds[containerMinute{destination.ContainerName, minute.Start}]; routeKind == "proxy" || routeKind == "possible_proxy" {
+				proxied[destinationKey] = true
 			}
 		}
 	}
@@ -242,6 +249,53 @@ func summariseMinutes(minutes []Minute, from, to time.Time, topDestinationLimit 
 	}
 	slices.SortFunc(summaries, func(a, b DestinationSummary) int { return cmp.Compare(a.ContainerName, b.ContainerName) })
 	return summaries
+}
+
+type containerMinute struct {
+	containerName string
+	start         time.Time
+}
+
+func storedRouteKinds(minutes []Minute) map[containerMinute]string {
+	routeKinds := map[containerMinute]string{}
+	for _, minute := range minutes {
+		for _, route := range minute.Routes {
+			if _, found := routeKinds[containerMinute{route.ContainerName, minute.Start}]; !found {
+				routeKinds[containerMinute{route.ContainerName, minute.Start}] = route.Kind
+			}
+		}
+	}
+	return routeKinds
+}
+
+func checkDayTotals(t *testing.T, store *Store, minutes []Minute) {
+	t.Helper()
+	type dayDestination struct {
+		containerName string
+		day           time.Time
+		destination   string
+	}
+	routeKinds := storedRouteKinds(minutes)
+	connectionMinutes, proxiedConnectionMinutes := map[dayDestination]int{}, map[dayDestination]int{}
+	for _, minute := range minutes {
+		for _, destination := range minute.Destinations {
+			key := dayDestination{destination.ContainerName, minute.Start.Truncate(24 * time.Hour), fmt.Sprintf("%s %s %d", destination.Protocol, destination.Address.Addr(), destination.Address.Port())}
+			connectionMinutes[key] += destination.ConnectionCount
+			if routeKind := routeKinds[containerMinute{destination.ContainerName, minute.Start}]; routeKind == "proxy" || routeKind == "possible_proxy" {
+				proxiedConnectionMinutes[key] += destination.ConnectionCount
+			}
+		}
+	}
+	var want []string
+	for key, count := range connectionMinutes {
+		want = append(want, fmt.Sprintf("%s %d %s %d %d", key.containerName, key.day.Unix(), key.destination, count, proxiedConnectionMinutes[key]))
+	}
+	slices.Sort(want)
+	got := queryStrings(t, store, "SELECT concat_ws(' ', name, day, protocol, destination_address, destination_port, connection_minutes, proxied_connection_minutes) FROM connections_day JOIN containers ON id = container_id")
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("connections_day =\n%s\nwant the totals of the minutes\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 func tcpDestination(containerName, address string, connectionCount int) Destination {

@@ -458,6 +458,8 @@ whose namespace it shares. A container on the host's network is stored as
 sharing the namespace of `(host)`. For a proxy, it also stores what the
 probe found: a proxy, a proxy that needs a password, or a proxy whose check
 failed. The route comes from the connections seen in the last 15 minutes.
+If Wayout starts again within the same minute, it keeps the route it stored
+for that minute before it stopped, which saw more of those connections.
 
 For each exit-IP check, Wayout stores when it ran, whether it was direct or
 through a proxy (with the proxy's address and port), and the exit IP it
