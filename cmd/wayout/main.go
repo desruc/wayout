@@ -190,6 +190,9 @@ func withCollector(command string, openStore func(context.Context, string, *slog
 
 	database, err := openStore(ctx, loadedConfig.DataDir, logger)
 	if err != nil {
+		if command == "run" && ctx.Err() != nil {
+			return 0
+		}
 		logger.Error("couldn't open the database", "error", err)
 		return 1
 	}
