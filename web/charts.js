@@ -16,9 +16,9 @@ export function onColorSchemeChange(listener) {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", listener);
 }
 
-export function textTooltip(colors, buildContent) {
+export function textTooltip(trigger, colors, buildContent) {
   return {
-    trigger: "axis",
+    trigger,
     appendTo: "body",
     className: "chart-tooltip",
     transitionDuration: 0,

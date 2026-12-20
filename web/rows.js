@@ -321,7 +321,7 @@ function trafficOption(containerName, traffic, series, lineColor, colors) {
       { type: "category", show: false, data: traffic.buckets.map((bucket) => bucket.start) },
     ],
     yAxis: { type: "value", show: false, min: -largestSent, max: largestReceived },
-    tooltip: textTooltip(colors, (params) => {
+    tooltip: textTooltip("axis", colors, (params) => {
       const bucketIndex = params[0].dataIndex;
       const start = new Date(traffic.buckets[bucketIndex].start);
       return trafficTooltip(containerName, series, bucketIndex, start, new Date(start.getTime() + bucketMilliseconds));
