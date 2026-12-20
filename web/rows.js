@@ -258,8 +258,11 @@ function destinationsCell(destinations) {
     const minutes = element("span", "destination-minutes", connectionMinutesFormat.format(destination.connection_minutes));
     minutes.title = `${destination.connection_minutes} connection-minutes`;
     minutes.append(element("span", "visually-hidden", " connection-minutes"));
+    const address = element("span", "address");
+    const portStartIndex = destination.destination.lastIndexOf(":") + 1;
+    address.append(destination.destination.slice(0, portStartIndex), element("wbr"), destination.destination.slice(portStartIndex));
     item.append(
-      element("span", "address", destination.destination),
+      address,
       element("span", "destination-protocol", destination.protocol),
       meter,
       minutes,
