@@ -28,7 +28,7 @@ const (
 type Verdict int
 
 const (
-	VerdictNotProbed Verdict = iota + 1
+	VerdictNotVerified Verdict = iota + 1
 	VerdictProxy
 	VerdictProxyNeedsPassword
 	VerdictProxyCheckFailed
@@ -37,8 +37,8 @@ const (
 
 func (verdict Verdict) MarshalText() ([]byte, error) {
 	switch verdict {
-	case VerdictNotProbed:
-		return []byte("not_probed"), nil
+	case VerdictNotVerified:
+		return []byte("not_verified"), nil
 	case VerdictProxy:
 		return []byte("proxy"), nil
 	case VerdictProxyNeedsPassword:
@@ -91,7 +91,7 @@ func NewProber(settings config.Config) (*Prober, error) {
 
 func (prober *Prober) Probe(ctx context.Context, endpoint netip.AddrPort) (Result, error) {
 	if !prober.enabled {
-		return Result{Verdict: VerdictNotProbed}, nil
+		return Result{Verdict: VerdictNotVerified}, nil
 	}
 
 	prober.mutex.Lock()

@@ -249,7 +249,7 @@ func TestProbeOffSwitchMakesNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
-	if want := (Result{Verdict: VerdictNotProbed}); result != want {
+	if want := (Result{Verdict: VerdictNotVerified}); result != want {
 		t.Errorf("Probe = %+v, want %+v", result, want)
 	}
 	if hasPendingConnection(t, endpoint) {

@@ -41,7 +41,7 @@ func TestClassifyFixture(t *testing.T) {
 		wantProbe    probe.Result
 	}{
 		{"probe answered", map[netip.AddrPort]probe.Result{proxyEndpoint: proxyResult}, Proxy, proxyResult},
-		{"probe hasn't answered", nil, PossibleProxy, probe.Result{Verdict: probe.VerdictNotProbed}},
+		{"probe hasn't answered", nil, PossibleProxy, probe.Result{Verdict: probe.VerdictNotVerified}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -131,16 +131,16 @@ func TestClassify(t *testing.T) {
 			name:          "probing switched off",
 			containerName: "app-1",
 			connections:   []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, "172.18.0.3:8888")},
-			probeResults:  map[netip.AddrPort]probe.Result{netip.MustParseAddrPort("172.18.0.3:8888"): {Verdict: probe.VerdictNotProbed}},
+			probeResults:  map[netip.AddrPort]probe.Result{netip.MustParseAddrPort("172.18.0.3:8888"): {Verdict: probe.VerdictNotVerified}},
 			wantKind:      PossibleProxy,
-			wantProxy:     &ProxyEndpoint{Container: "vpn-1", Endpoint: netip.MustParseAddrPort("172.18.0.3:8888"), Probe: probe.Result{Verdict: probe.VerdictNotProbed}},
+			wantProxy:     &ProxyEndpoint{Container: "vpn-1", Endpoint: netip.MustParseAddrPort("172.18.0.3:8888"), Probe: probe.Result{Verdict: probe.VerdictNotVerified}},
 		},
 		{
 			name:          "probe that hasn't answered yet",
 			containerName: "app-1",
 			connections:   []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, "172.18.0.3:8888")},
 			wantKind:      PossibleProxy,
-			wantProxy:     &ProxyEndpoint{Container: "vpn-1", Endpoint: netip.MustParseAddrPort("172.18.0.3:8888"), Probe: probe.Result{Verdict: probe.VerdictNotProbed}},
+			wantProxy:     &ProxyEndpoint{Container: "vpn-1", Endpoint: netip.MustParseAddrPort("172.18.0.3:8888"), Probe: probe.Result{Verdict: probe.VerdictNotVerified}},
 		},
 		{
 			name:          "container using only a VPN container's port that isn't a proxy",
@@ -259,7 +259,7 @@ func TestExitIPRoutesCheckEachVerifiedProxyOnce(t *testing.T) {
 		{Container: "app-1", Kind: Proxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: httpEndpoint, Probe: probe.Result{Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP}}},
 		{Container: "app-2", Kind: Proxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: httpEndpoint, Probe: probe.Result{Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP}}},
 		{Container: "app-3", Kind: Proxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: socksEndpoint, Probe: probe.Result{Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolSOCKS5}}},
-		{Container: "app-4", Kind: PossibleProxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: socksEndpoint, Probe: probe.Result{Verdict: probe.VerdictNotProbed}}},
+		{Container: "app-4", Kind: PossibleProxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: socksEndpoint, Probe: probe.Result{Verdict: probe.VerdictNotVerified}}},
 		{Container: "app-5", Kind: Direct},
 		{Container: "vpn-1", Kind: VPN},
 	}

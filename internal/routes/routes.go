@@ -140,7 +140,7 @@ func proxyUse(client inventory.Namespace, connections []attribution.Connection, 
 			candidates[Proxy] = append(candidates[Proxy], proxy)
 		case probe.VerdictNotProxy:
 		default:
-			proxy.Probe = probe.Result{Verdict: probe.VerdictNotProbed}
+			proxy.Probe = probe.Result{Verdict: probe.VerdictNotVerified}
 			candidates[PossibleProxy] = append(candidates[PossibleProxy], proxy)
 		}
 	}

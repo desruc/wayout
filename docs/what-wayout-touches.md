@@ -108,7 +108,7 @@ front of it before you expose it any further.
 | --- | --- |
 | `GET /` | The page, and the HTML, CSS and JavaScript files it loads, along with Apache ECharts and its licences under `/vendor/echarts/`. They're built into the binary and are the same for every server. |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
-| `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or not probed). For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
+| `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or a possible proxy that wasn't verified). For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
 | `GET /api/containers` | For the range in `since` (`1h`, `24h`, `7d` or `30d`, and `24h` without it): each container seen in it by name, when it was last seen, its latest route (with the proxy's container, address and port, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol, that count, and for a public address the [network that owns it](#network-owners), by name and AS number). The host's top destinations are listed separately, as the host. |
 | `GET /api/containers/{name}/traffic` | For the range in `since`, the bytes the container's network namespace received and sent, added up in buckets of 1 minute (`1h`), 15 minutes (`24h`), 1 hour (`7d`) or 6 hours (`30d`), and for a VPN container the bytes through its tunnel separately. A bucket with nothing recorded has no byte counts. `404` for a name Wayout hasn't recorded, and for the host. |
 | `GET /api/flows` | For the range in `since`, each container seen in it with its latest route (as in `/api/containers`), and its 10 destinations with the most connection-minutes (plus its proxy, if it uses one that isn't among them), with how many other destinations it had and their connection-minutes added up. Each destination has its network owner, as in `/api/containers`. The host's are listed separately, as the host. A VPN container's destinations are only those outside its tunnel, such as the tunnel's own connection to the VPN server, and a container using a proxy shows the proxy as its destination, because Wayout never records what goes through either. |
@@ -303,7 +303,7 @@ The result is one of:
   than an IP address, such as an error or a redirect.
 - **Not a proxy:** anything else, such as a refused connection or a
   `CONNECT` answered with any other status.
-- **Not probed:** probing is off.
+- **Not verified:** probing is off.
 
 A web server that answers `CONNECT` with `500` or `503` shows as a proxy
 whose check failed. With an `http://` provider, only `407` counts as a sign
@@ -315,7 +315,7 @@ seconds. Each endpoint's result, proxy or not, is kept for five minutes before
 the endpoint is probed again.
 
 With `WAYOUT_PROXY_PROBE=false`, Wayout connects to neither the endpoint nor
-any provider, and the result is "not probed", meaning the endpoint may be a
+any provider, and the result is "not verified", meaning the endpoint may be a
 proxy.
 
 ## Network owners

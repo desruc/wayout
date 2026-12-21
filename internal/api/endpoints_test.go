@@ -113,7 +113,7 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 			checks:      []store.ExitIPCheck{directCheck},
 			want: []summaryRoute{
 				{Kind: "direct", Status: exitIPChecked, ExitIP: directExitIP, CheckedAt: directCheck.CheckedAt},
-				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "not_probed"}}, Status: exitIPNotChecked},
+				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "not_verified"}}, Status: exitIPNotChecked},
 			},
 		},
 		{
