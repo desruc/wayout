@@ -144,7 +144,10 @@ func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, pr
 	transport := prober.newTransport(ProtocolHTTP, endpoint)
 	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, connectResponse *http.Response) error {
 		connectStatus.Store(int64(connectResponse.StatusCode))
-		tunnelAccepted.Store(acceptsTunnel(connectResponse))
+		tunnelAccepted.Store(connectResponse.StatusCode == http.StatusOK &&
+			len(connectResponse.TransferEncoding) == 0 &&
+			connectResponse.Header.Get("Content-Length") == "" &&
+			connectResponse.Header.Get("Content-Type") == "")
 		return nil
 	}
 
@@ -163,13 +166,6 @@ func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, pr
 	default:
 		return Result{Verdict: VerdictNotProxy}
 	}
-}
-
-func acceptsTunnel(connectResponse *http.Response) bool {
-	return connectResponse.StatusCode == http.StatusOK &&
-		len(connectResponse.TransferEncoding) == 0 &&
-		connectResponse.Header.Get("Content-Length") == "" &&
-		connectResponse.Header.Get("Content-Type") == ""
 }
 
 func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
