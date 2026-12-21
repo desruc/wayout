@@ -189,6 +189,41 @@ func TestProbeReportsProxyWithoutExitIP(t *testing.T) {
 	}
 }
 
+func TestProbeDoesNotRuleOutAProxyThatRunsOutOfTime(t *testing.T) {
+	tests := []struct {
+		name          string
+		startEndpoint func(t *testing.T) netip.AddrPort
+		want          Result
+	}{
+		{
+			name: "before answering CONNECT",
+			startEndpoint: func(t *testing.T) netip.AddrPort {
+				return netip.MustParseAddrPort(listenWithoutAccepting(t).Addr().String())
+			},
+			want: Result{Verdict: VerdictNotVerified},
+		},
+		{
+			name:          "after accepting the tunnel",
+			startEndpoint: startStalledTunnelProxy,
+			want:          Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			prober := newTestProber(t, startFakeProvider(t, "https", answerExitIP))
+			prober.attemptTimeout = 300 * time.Millisecond
+
+			result, err := prober.Probe(context.Background(), test.startEndpoint(t))
+			if err != nil {
+				t.Fatalf("Probe: %v", err)
+			}
+			if result != test.want {
+				t.Errorf("Probe = %+v, want %+v", result, test.want)
+			}
+		})
+	}
+}
+
 func TestProbeDoesNotFollowRedirects(t *testing.T) {
 	elsewhere := startFakeProvider(t, "https", answerExitIP)
 	provider := startFakeProvider(t, "https", func(writer http.ResponseWriter, request *http.Request) {
@@ -249,7 +284,7 @@ func TestProbeOffSwitchMakesNoConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Probe: %v", err)
 	}
-	if want := (Result{Verdict: VerdictNotProbed}); result != want {
+	if want := (Result{Verdict: VerdictNotVerified}); result != want {
 		t.Errorf("Probe = %+v, want %+v", result, want)
 	}
 	if hasPendingConnection(t, endpoint) {
@@ -289,6 +324,22 @@ func TestProbeCachesResult(t *testing.T) {
 	probeAt(start.Add(cacheDuration))
 	if requestCount := len(proxy.recordedRequests()); requestCount != 2 {
 		t.Errorf("proxy received %d requests after the cache expired, want 2", requestCount)
+	}
+}
+
+func TestProbeRetriesSoonerWhenNothingAnswered(t *testing.T) {
+	provider := startFakeProvider(t, "https", answerExitIP)
+	prober := newTestProber(t, provider)
+	prober.attemptTimeout = 100 * time.Millisecond
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	prober.now = func() time.Time { return now }
+	endpoint := netip.MustParseAddrPort(listenWithoutAccepting(t).Addr().String())
+
+	if _, err := prober.Probe(context.Background(), endpoint); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if expiresAt := prober.cachedResults[endpoint].expiresAt; !expiresAt.Equal(now.Add(notVerifiedCacheDuration)) {
+		t.Errorf("the result expires at %v, want %v", expiresAt, now.Add(notVerifiedCacheDuration))
 	}
 }
 
@@ -428,6 +479,21 @@ func (proxy *fakeHTTPProxy) recordedRequests() []recordedRequest {
 	proxy.mutex.Lock()
 	defer proxy.mutex.Unlock()
 	return proxy.requests
+}
+
+func startStalledTunnelProxy(t *testing.T) netip.AddrPort {
+	t.Helper()
+	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		clientConnection, _, err := http.NewResponseController(writer).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = clientConnection.Close() }()
+		_, _ = io.WriteString(clientConnection, "HTTP/1.1 200 Connection established\r\n\r\n")
+		_, _ = io.Copy(io.Discard, clientConnection)
+	}))
+	t.Cleanup(proxy.Close)
+	return netip.MustParseAddrPort(proxy.Listener.Addr().String())
 }
 
 func tunnel(writer http.ResponseWriter, providerAddress string) {

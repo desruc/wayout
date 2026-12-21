@@ -317,8 +317,8 @@ func TestDumpPrintsTheFixtureAsJSON(t *testing.T) {
 	routeKinds := map[string]string{}
 	for _, container := range printed.Containers {
 		routeKinds[container.Name] = container.Route.Kind
-		if container.Route.Kind == "possible_proxy" && (container.Route.Proxy.Container != "vpn-1" || container.Route.Proxy.Verdict != "not_probed") {
-			t.Errorf("%s's proxy = %+v, want vpn-1, not probed", container.Name, container.Route.Proxy)
+		if container.Route.Kind == "possible_proxy" && (container.Route.Proxy.Container != "vpn-1" || container.Route.Proxy.Verdict != "not_verified") {
+			t.Errorf("%s's proxy = %+v, want vpn-1, not verified", container.Name, container.Route.Proxy)
 		}
 		if container.VPN != (container.Name == "vpn-1") {
 			t.Errorf("%s vpn = %v, want only vpn-1 to be a VPN container", container.Name, container.VPN)

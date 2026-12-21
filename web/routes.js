@@ -12,7 +12,7 @@ const proxyVerdictLabels = {
   proxy: "Proxy",
   proxy_needs_password: "Proxy that needs a password",
   proxy_check_failed: "Proxy whose check failed",
-  not_probed: "Possible proxy, not probed",
+  not_verified: "Possible proxy, not verified",
 };
 
 export function renderRoutes(list, routes, now) {

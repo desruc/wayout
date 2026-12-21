@@ -30,7 +30,7 @@ type summaryProxy struct {
 	Verdict  string         `json:"verdict"`
 }
 
-const notProbedVerdict = "not_probed"
+const notVerifiedVerdict = "not_verified"
 
 type exitIPStatus string
 
@@ -81,7 +81,7 @@ func (endpoints endpoints) summaryRoutes(currentRoutes []store.ObservedRoute, ex
 		}
 		proxies := proxiesByContainer[route.ProxyContainerName]
 		if !slices.ContainsFunc(proxies, func(proxy summaryProxy) bool { return proxy.Endpoint == route.ProxyAddress }) {
-			proxiesByContainer[route.ProxyContainerName] = append(proxies, summaryProxy{Endpoint: route.ProxyAddress, Verdict: cmp.Or(route.ProxyVerdict, notProbedVerdict)})
+			proxiesByContainer[route.ProxyContainerName] = append(proxies, summaryProxy{Endpoint: route.ProxyAddress, Verdict: cmp.Or(route.ProxyVerdict, notVerifiedVerdict)})
 		}
 	}
 
