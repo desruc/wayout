@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	cacheDuration         = 5 * time.Minute
-	defaultAttemptTimeout = 10 * time.Second
+	cacheDuration            = 5 * time.Minute
+	notVerifiedCacheDuration = time.Minute
+	defaultAttemptTimeout    = 10 * time.Second
 )
 
 type Verdict int
@@ -106,13 +107,17 @@ func (prober *Prober) Probe(ctx context.Context, endpoint netip.AddrPort) (Resul
 		return Result{}, err
 	}
 
+	resultCacheDuration := cacheDuration
+	if result.Verdict == VerdictNotVerified {
+		resultCacheDuration = notVerifiedCacheDuration
+	}
 	now := prober.now()
 	prober.mutex.Lock()
 	defer prober.mutex.Unlock()
 	maps.DeleteFunc(prober.cachedResults, func(_ netip.AddrPort, cached cachedResult) bool {
 		return !now.Before(cached.expiresAt)
 	})
-	prober.cachedResults[endpoint] = cachedResult{result: result, expiresAt: now.Add(cacheDuration)}
+	prober.cachedResults[endpoint] = cachedResult{result: result, expiresAt: now.Add(resultCacheDuration)}
 	return result, nil
 }
 
@@ -123,33 +128,48 @@ type cachedResult struct {
 
 func (prober *Prober) probeUncached(ctx context.Context, endpoint netip.AddrPort) Result {
 	providerURL := prober.providerURLs[rand.IntN(len(prober.providerURLs))]
-	if result := prober.probeHTTP(ctx, endpoint, providerURL); result.Verdict != VerdictNotProxy {
-		return result
+	httpResult := prober.probeHTTP(ctx, endpoint, providerURL)
+	if httpResult.Verdict != VerdictNotProxy && httpResult.Verdict != VerdictNotVerified {
+		return httpResult
 	}
-	return prober.probeSOCKS5(ctx, endpoint, providerURL)
+	if socksResult := prober.probeSOCKS5(ctx, endpoint, providerURL); socksResult.Verdict != VerdictNotProxy {
+		return socksResult
+	}
+	return httpResult
 }
 
 func (prober *Prober) probeHTTP(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
 	var connectStatus atomic.Int64
+	var tunnelAccepted atomic.Bool
 	transport := prober.newTransport(ProtocolHTTP, endpoint)
 	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, connectResponse *http.Response) error {
 		connectStatus.Store(int64(connectResponse.StatusCode))
+		tunnelAccepted.Store(acceptsTunnel(connectResponse))
 		return nil
 	}
 
-	answer := prober.fetch(ctx, transport, providerURL)
+	answer, timedOut := prober.fetch(ctx, transport, providerURL)
 	switch {
 	case answer.Address.IsValid():
 		return Result{Verdict: VerdictProxy, Protocol: ProtocolHTTP, ExitIP: answer.Address}
 	case connectStatus.Load() == http.StatusProxyAuthRequired || answer.Status == http.StatusProxyAuthRequired:
 		return Result{Verdict: VerdictProxyNeedsPassword, Protocol: ProtocolHTTP}
-	case providerURL.Scheme == "https" && answer.Status != 0:
+	case tunnelAccepted.Load(), providerURL.Scheme == "https" && answer.Status != 0:
 		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
 	case slices.Contains([]int64{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, connectStatus.Load()):
 		return Result{Verdict: VerdictProxyCheckFailed, Protocol: ProtocolHTTP}
+	case timedOut && connectStatus.Load() == 0 && answer.Status == 0:
+		return Result{Verdict: VerdictNotVerified}
 	default:
 		return Result{Verdict: VerdictNotProxy}
 	}
+}
+
+func acceptsTunnel(connectResponse *http.Response) bool {
+	return connectResponse.StatusCode == http.StatusOK &&
+		len(connectResponse.TransferEncoding) == 0 &&
+		connectResponse.Header.Get("Content-Length") == "" &&
+		connectResponse.Header.Get("Content-Type") == ""
 }
 
 func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, providerURL *url.URL) Result {
@@ -164,7 +184,7 @@ func (prober *Prober) probeSOCKS5(ctx context.Context, endpoint netip.AddrPort, 
 		return &recordingConnection{Conn: connection, recorder: greetingReply}, nil
 	}
 
-	answer := prober.fetch(ctx, transport, providerURL)
+	answer, _ := prober.fetch(ctx, transport, providerURL)
 	reply := greetingReply.recorded()
 	switch {
 	case answer.Address.IsValid():
@@ -182,10 +202,11 @@ func (prober *Prober) newTransport(protocol Protocol, endpoint netip.AddrPort) *
 	return ipecho.NewProxyTransport(&url.URL{Scheme: string(protocol), Host: endpoint.String()}, prober.rootCAs)
 }
 
-func (prober *Prober) fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) ipecho.Answer {
+func (prober *Prober) fetch(ctx context.Context, transport *http.Transport, providerURL *url.URL) (answer ipecho.Answer, timedOut bool) {
 	ctx, cancel := context.WithTimeout(ctx, prober.attemptTimeout)
 	defer cancel()
-	return ipecho.Fetch(ctx, transport, providerURL)
+	answer = ipecho.Fetch(ctx, transport, providerURL)
+	return answer, errors.Is(ctx.Err(), context.DeadlineExceeded)
 }
 
 type firstBytesRecorder struct {

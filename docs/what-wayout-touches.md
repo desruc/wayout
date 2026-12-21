@@ -300,10 +300,14 @@ The result is one of:
   (proxies differ in which of these they send when they can't reach the
   destination; tinyproxy sends `500`), and an
   `https://` provider that answers through the tunnel with something other
-  than an IP address, such as an error or a redirect.
+  than an IP address, such as an error or a redirect. It also covers an HTTP
+  proxy that accepts `CONNECT` but then fails or runs out of time. A `200`
+  that describes a body, as a web page does, doesn't count as accepting it.
 - **Not a proxy:** anything else, such as a refused connection or a
   `CONNECT` answered with any other status.
-- **Not verified:** probing is off.
+- **Not verified:** the endpoint accepted the connection but didn't answer
+  the HTTP attempt in time or answer as a SOCKS5 proxy, or probing is off. It
+  may be a slow proxy, so it shows as a possible proxy.
 
 A web server that answers `CONNECT` with `500` or `503` shows as a proxy
 whose check failed. With an `http://` provider, only `407` counts as a sign
@@ -312,7 +316,7 @@ of a proxy, because any other reply could come from the endpoint itself.
 Each attempt gets 10 seconds, of which 5 to connect. A port that isn't a
 proxy, such as a web UI, usually holds the SOCKS5 attempt for the full 10
 seconds. Each endpoint's result, proxy or not, is kept for five minutes before
-the endpoint is probed again.
+the endpoint is probed again, or one minute if it wasn't verified.
 
 With `WAYOUT_PROXY_PROBE=false`, Wayout connects to neither the endpoint nor
 any provider, and the result is "not verified", meaning the endpoint may be a
