@@ -173,7 +173,7 @@ function containerItem(container, routesByContainer, rangeEnd, traffic) {
 
   const identity = element("div", "row-identity");
   identity.append(element("span", "row-kind", routeKindLabels[route.kind] ?? route.kind), element("span", "row-name", container.name));
-  identity.append(routeDetail(route, routesByContainer));
+  identity.append(routeDetail(route, routesByContainer, rangeEnd));
   if (rangeEnd - new Date(container.last_seen_at) > goneAfterMilliseconds) {
     item.classList.add("is-gone");
     identity.append(element("span", "row-detail row-last-seen", `Last seen ${formatTimeAgo(container.last_seen_at, rangeEnd)}`));
@@ -197,7 +197,7 @@ function containerItem(container, routesByContainer, rangeEnd, traffic) {
   return item;
 }
 
-function routeDetail(route, routesByContainer) {
+function routeDetail(route, routesByContainer, rangeEnd) {
   const detail = element("span", "row-detail");
   switch (route.kind) {
     case "proxy":
@@ -209,6 +209,8 @@ function routeDetail(route, routesByContainer) {
       detail.append(element("span", "address", route.proxy.endpoint));
       if (route.kind === "possible_proxy") {
         detail.append(", not verified");
+      } else if (route.proxy.last_used_at) {
+        detail.append(`, last used ${formatTimeAgo(route.proxy.last_used_at, rangeEnd)}`);
       }
       break;
     case "shared_namespace": {
@@ -234,7 +236,7 @@ function routeDetail(route, routesByContainer) {
 
 function bypassContent(bypassDestinations) {
   if (bypassDestinations === 0) {
-    return [element("span", "bypass-none", "No bypasses"), element("span", "bypass-note", "No public destination reached directly.")];
+    return [element("span", "bypass-none", "No bypasses"), element("span", "bypass-note", "No public destination reached directly while on this route.")];
   }
   const count = element("span", "bypass-count");
   count.append(element("strong", "bypass-number", String(bypassDestinations)), ` ${bypassDestinations === 1 ? "bypass" : "bypasses"}`);

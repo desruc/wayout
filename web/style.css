@@ -516,6 +516,11 @@ p {
   color: var(--ink-soft);
 }
 
+.proxy-last-used {
+  width: 100%;
+  color: var(--ink-faint);
+}
+
 .proxy[data-verdict="proxy"] .proxy-verdict {
   color: var(--status-good);
 }
