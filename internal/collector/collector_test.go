@@ -181,6 +181,65 @@ func TestIdleProxyClientKeepsItsRouteForExitIPChecks(t *testing.T) {
 	})
 }
 
+func TestIdleProxyClientKeepsItsRouteForADayAcrossARestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database, dataDir := openStore(t)
+		start := time.Now()
+		firstUse, lastUse := start.Add(10*time.Minute), start.Add(11*time.Minute)
+		earlyBypass, idleBypass := start.Add(5*time.Minute), start.Add(45*time.Minute)
+		sampler := sampleFunc(func(inventory.Inventory) (aggregate.Sample, error) {
+			sample := aggregate.Sample{Time: time.Now()}
+			switch minute := sample.Time.Truncate(time.Minute); {
+			case !minute.Before(firstUse) && !minute.After(lastUse):
+				sample.Connections = []attribution.Connection{proxyConnection}
+			case minute.Equal(earlyBypass) || minute.Equal(idleBypass):
+				sample.Connections = []attribution.Connection{bypassConnection}
+			}
+			return sample, nil
+		})
+		for _, runStart := range []time.Time{start, start.Add(24 * time.Hour)} {
+			time.Sleep(time.Until(runStart))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			err := testCollector(sampler).Run(ctx, database)
+			cancel()
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+		}
+
+		expiry := lastUse.Add(24 * time.Hour)
+		want := []string{
+			fmt.Sprintf("%d direct", start.Unix()),
+			fmt.Sprintf("%d proxy", firstUse.Unix()),
+			fmt.Sprintf("%d direct", expiry.Unix()+60),
+		}
+		routeChanges := queryStrings(t, dataDir, "SELECT observed_at || ' ' || kind FROM (SELECT observed_at, kind, lag(kind) OVER (ORDER BY observed_at) AS previous_kind FROM route_snapshots JOIN containers ON id = container_id WHERE name = 'app-1') WHERE kind IS NOT previous_kind ORDER BY observed_at")
+		if !slices.Equal(routeChanges, want) {
+			t.Errorf("app-1's route changes = %v, want %v: a proxy from its first use until a day after its last", routeChanges, want)
+		}
+
+		latestRoutes, err := database.LatestRoutes(t.Context(), start, start.Add(20*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if latestRoutes[0].ContainerName != "app-1" || !latestRoutes[0].ProxyLastUsedAt.Equal(lastUse) {
+			t.Errorf("latest route = %+v, want app-1's proxy last used at %v", latestRoutes[0], lastUse)
+		}
+		for _, bypass := range []struct {
+			minute time.Time
+			want   int
+		}{{earlyBypass, 0}, {idleBypass, 1}} {
+			summaries, err := database.SummariseDestinations(t.Context(), bypass.minute, bypass.minute.Add(time.Minute), 5, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(summaries) != 1 || summaries[0].BypassDestinations != bypass.want {
+				t.Errorf("destinations %v after the start = %+v, want %d bypasses", bypass.minute.Sub(start), summaries, bypass.want)
+			}
+		}
+	})
+}
+
 func TestRunResumesExitIPChecksFromTheStoredOnes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		database, _ := openStore(t)

@@ -57,6 +57,23 @@ test("a proxy client reaches its VPN only through the proxy endpoint, and everyt
   );
 });
 
+test("a proxy client that made no connection to its proxy in the range has no flow into the VPN", () => {
+  const diagram = flowDiagram(flows([
+    container("app-1", { kind: "proxy", proxy: { container: "vpn-1", endpoint: proxyEndpoint, last_used_at: "2026-12-20T01:00:00Z" } }, [
+      destination("198.51.100.7:443", 5),
+    ]),
+  ]));
+
+  assert.deepEqual(
+    diagram.links.map((link) => [link.source, link.target, link.role]),
+    [
+      ["container:app-1", "way-out:direct", "not-through-proxy"],
+      ["way-out:direct", "destination:tcp/198.51.100.7:443", "not-through-proxy"],
+    ],
+  );
+  assert.match(diagram.nodes[0].details[1].text, /last used 6 h ago$/);
+});
+
 test("an unverified proxy is drawn as a possible proxy", () => {
   const diagram = flowDiagram(flows([
     container("app-1", { kind: "possible_proxy", proxy: { container: "vpn-1", endpoint: proxyEndpoint } }, [destination(proxyEndpoint, 4)]),

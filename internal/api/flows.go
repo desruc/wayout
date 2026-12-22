@@ -74,7 +74,7 @@ func (endpoints endpoints) serveFlows(writer http.ResponseWriter, request *http.
 		summary := summariesByContainer[route.ContainerName]
 		response.Containers = append(response.Containers, containerFlow{
 			Name:              route.ContainerName,
-			Route:             newContainerRoute(route.RouteSnapshot),
+			Route:             newContainerRoute(route),
 			Destinations:      endpoints.newDestinations(summary.TopDestinations),
 			OtherDestinations: newOtherDestinations(summary),
 		})

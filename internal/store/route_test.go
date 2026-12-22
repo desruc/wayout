@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/desruc/wayout/internal/conntrack"
 )
 
 func TestWriteMinuteKeepsTheFirstRouteWrittenForEachContainerAndMinute(t *testing.T) {
@@ -70,5 +72,63 @@ func TestLatestRoutesGiveEachContainersLastRouteInTheRange(t *testing.T) {
 	}
 	if !slices.Equal(currentRoutes, wantCurrentRoutes) {
 		t.Errorf("CurrentRoutes =\n%+v\nwant\n%+v", currentRoutes, wantCurrentRoutes)
+	}
+}
+
+func TestRememberedProxiesAreConfirmedOnesUsedInTheLastDay(t *testing.T) {
+	lastUse := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	proxyAddress := netip.MustParseAddrPort("172.18.0.5:8888")
+	confirmed := RouteSnapshot{Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy"}
+	remembered := RouteSnapshot{Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}
+	checkFailed := RouteSnapshot{Kind: "proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: "proxy_check_failed"}
+	possible := RouteSnapshot{Kind: "possible_proxy", ProxyAddress: proxyAddress, ProxyContainerName: "vpn-1"}
+
+	type recordedMinute struct {
+		afterLastUse time.Duration
+		route        RouteSnapshot
+		usedProxy    bool
+	}
+	tests := []struct {
+		name    string
+		minutes []recordedMinute
+		asOf    time.Duration
+		want    bool
+	}{
+		{"used a day ago", []recordedMinute{{0, confirmed, true}}, 24 * time.Hour, true},
+		{"used over a day ago, and remembered since", []recordedMinute{{0, confirmed, true}, {time.Hour, remembered, false}, {24 * time.Hour, remembered, false}}, 24*time.Hour + time.Minute, false},
+		{"confirmed the minute after its use", []recordedMinute{{0, possible, true}, {time.Minute, confirmed, false}}, time.Hour, true},
+		{"never confirmed", []recordedMinute{{0, possible, true}, {time.Minute, checkFailed, true}}, time.Hour, false},
+		{"last used when a probe said it wasn't a proxy", []recordedMinute{{0, confirmed, true}, {time.Minute, RouteSnapshot{Kind: "direct"}, true}}, time.Hour, false},
+		{"confirmed after a last use stored as direct", []recordedMinute{{0, RouteSnapshot{Kind: "direct"}, true}, {2 * time.Minute, confirmed, false}, {14 * time.Minute, confirmed, false}}, time.Hour, true},
+		{"recorded as direct while idle, before proxies were remembered", []recordedMinute{{0, confirmed, true}, {time.Hour, RouteSnapshot{Kind: "direct"}, false}}, 2 * time.Hour, true},
+		{"shared a VPN's network since", []recordedMinute{{0, confirmed, true}, {time.Hour, RouteSnapshot{Kind: "shared_namespace", NamespaceContainerName: "vpn-1"}, false}, {2 * time.Hour, RouteSnapshot{Kind: "direct"}, false}}, 3 * time.Hour, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := openStore(t, t.TempDir())
+			for _, recorded := range test.minutes {
+				recorded.route.ContainerName = "app-1"
+				minute := Minute{Start: lastUse.Add(recorded.afterLastUse), Routes: []RouteSnapshot{recorded.route}}
+				if recorded.usedProxy {
+					minute.Destinations = []Destination{{ContainerName: "app-1", Protocol: conntrack.ProtocolTCP, Address: proxyAddress, ConnectionCount: 1}}
+				}
+				if err := store.WriteMinute(t.Context(), minute); err != nil {
+					t.Fatalf("WriteMinute: %v", err)
+				}
+			}
+
+			got, err := store.RememberedProxies(t.Context(), lastUse.Add(test.asOf))
+			if err != nil {
+				t.Fatalf("RememberedProxies: %v", err)
+			}
+
+			var want []RememberedProxy
+			if test.want {
+				want = []RememberedProxy{{ClientContainerName: "app-1", ProxyContainerName: "vpn-1", ProxyAddress: proxyAddress}}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("RememberedProxies = %+v, want %+v", got, want)
+			}
+		})
 	}
 }

@@ -1,6 +1,6 @@
 import { chartColors, onColorSchemeChange, textTooltip } from "./charts.js";
 import { onRangeChange, withSince } from "./range.js";
-import { element } from "./text.js";
+import { element, formatTimeAgo } from "./text.js";
 
 const refreshInterval = 60_000;
 const destinationsPerWayOut = 10;
@@ -133,7 +133,7 @@ export function flowDiagram(flows) {
       destinations: container.destinations,
       otherDestinations: container.other_destinations,
       total,
-      details: [line("title-address", container.name), line("note", `Route: ${routeDescription(container.route)}`)],
+      details: [line("title-address", container.name), line("note", `Route: ${routeDescription(container.route, new Date(flows.to))}`)],
     });
   }
 
@@ -452,7 +452,7 @@ function wayOutDescription(wayOut) {
   return { id: `way-out:proxy:${wayOut.endpoint}`, name: `Proxy ${wayOut.endpoint}`, kind: "vpn" };
 }
 
-function routeDescription(route) {
+function routeDescription(route, rangeEnd) {
   switch (route.kind) {
     case "direct":
       return "Direct";
@@ -461,7 +461,7 @@ function routeDescription(route) {
     case "vpn":
       return "its own VPN tunnel";
     case "proxy":
-      return `the proxy at ${route.proxy.endpoint}${route.proxy.container ? ` in ${route.proxy.container}` : ""}`;
+      return `the proxy at ${route.proxy.endpoint}${route.proxy.container ? ` in ${route.proxy.container}` : ""}${route.proxy.last_used_at ? `, last used ${formatTimeAgo(route.proxy.last_used_at, rangeEnd)}` : ""}`;
     case "possible_proxy":
       return `${route.proxy.endpoint}${route.proxy.container ? ` in ${route.proxy.container}` : ""}, a possible proxy that wasn't verified`;
     case "shared_namespace":

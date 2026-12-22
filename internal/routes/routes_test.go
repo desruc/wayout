@@ -46,7 +46,7 @@ func TestClassifyFixture(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			kinds := map[string]Kind{}
-			for _, route := range Classify(fixture, connections, test.probeResults) {
+			for _, route := range Classify(fixture, connections, test.probeResults, nil) {
 				kinds[route.Container] = route.Kind
 				if len(route.Bypasses) > 0 {
 					t.Errorf("%s has bypasses %+v, want none in the fixture", route.Container, route.Bypasses)
@@ -181,7 +181,74 @@ func TestClassify(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			route := findRoute(t, Classify(testInventory, test.connections, test.probeResults), test.containerName)
+			route := findRoute(t, Classify(testInventory, test.connections, test.probeResults, nil), test.containerName)
+			if route.Kind != test.wantKind || !reflect.DeepEqual(route.Proxy, test.wantProxy) {
+				t.Errorf("route = %s via %+v, want %s via %+v", route.Kind, route.Proxy, test.wantKind, test.wantProxy)
+			}
+		})
+	}
+}
+
+func TestClassifyFallsBackToARememberedProxy(t *testing.T) {
+	rememberedEndpoint, otherEndpoint := netip.MustParseAddrPort("172.18.0.3:8888"), netip.MustParseAddrPort("172.18.0.3:1080")
+	rememberedProxies := []store.RememberedProxy{
+		{ClientContainerName: "app-1", ProxyContainerName: "vpn-1", ProxyAddress: rememberedEndpoint},
+		{ClientContainerName: "app-3", ProxyContainerName: "vpn-1", ProxyAddress: rememberedEndpoint},
+		{ClientContainerName: "app-4", ProxyContainerName: "vpn-1", ProxyAddress: rememberedEndpoint},
+	}
+	idleProxy := &ProxyEndpoint{Container: "vpn-1", Endpoint: rememberedEndpoint, Probe: probe.Result{Verdict: probe.VerdictNotVerified}}
+	proxyResult := probe.Result{Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP}
+	recreatedVPNContainer := vpnContainer
+	recreatedVPNContainer.Addresses = map[string]netip.Addr{"network-1": netip.MustParseAddr("172.18.0.9")}
+	otherVPNContainer := vpnContainer
+	otherVPNContainer.Name, otherVPNContainer.Namespace.Owner = "vpn-2", "vpn-2"
+
+	tests := []struct {
+		name          string
+		containerName string
+		containers    []inventory.Container
+		connections   []attribution.Connection
+		probeResults  map[netip.AddrPort]probe.Result
+		wantKind      Kind
+		wantProxy     *ProxyEndpoint
+	}{
+		{name: "idle client", containerName: "app-1", wantKind: Proxy, wantProxy: idleProxy},
+		{name: "container sharing an idle client's namespace", containerName: "app-2", wantKind: Proxy, wantProxy: idleProxy},
+		{name: "container that moved into the VPN's namespace", containerName: "app-3", wantKind: VPN},
+		{name: "container that moved onto the host's network", containerName: "app-4", wantKind: Direct},
+		{name: "proxy container removed", containerName: "app-1", containers: []inventory.Container{clientContainer}, wantKind: Direct},
+		{name: "proxy container recreated with another address", containerName: "app-1", containers: []inventory.Container{recreatedVPNContainer, clientContainer}, wantKind: Direct},
+		{name: "proxy container's address taken by another VPN container", containerName: "app-1", containers: []inventory.Container{otherVPNContainer, clientContainer}, wantKind: Direct},
+		{
+			name:          "client that moved to another verified proxy",
+			containerName: "app-1",
+			connections:   []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, otherEndpoint.String())},
+			probeResults:  map[netip.AddrPort]probe.Result{otherEndpoint: proxyResult},
+			wantKind:      Proxy,
+			wantProxy:     &ProxyEndpoint{Container: "vpn-1", Endpoint: otherEndpoint, Probe: proxyResult},
+		},
+		{
+			name:          "client also using a possible proxy",
+			containerName: "app-1",
+			connections:   []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, otherEndpoint.String())},
+			wantKind:      Proxy,
+			wantProxy:     idleProxy,
+		},
+		{
+			name:          "endpoint that a probe now says isn't a proxy",
+			containerName: "app-1",
+			connections:   []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, rememberedEndpoint.String())},
+			probeResults:  map[netip.AddrPort]probe.Result{rememberedEndpoint: {Verdict: probe.VerdictNotProxy}},
+			wantKind:      Direct,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			containerInventory := testInventory
+			if test.containers != nil {
+				containerInventory.Containers = test.containers
+			}
+			route := findRoute(t, Classify(containerInventory, test.connections, test.probeResults, rememberedProxies), test.containerName)
 			if route.Kind != test.wantKind || !reflect.DeepEqual(route.Proxy, test.wantProxy) {
 				t.Errorf("route = %s via %+v, want %s via %+v", route.Kind, route.Proxy, test.wantKind, test.wantProxy)
 			}
@@ -193,7 +260,7 @@ func TestClassifyKeepsProxyEnvironmentAsHints(t *testing.T) {
 	container := clientContainer
 	container.ProxyEnvironment = docker.ProxyEnvironment{HTTPProxy: "http://172.18.0.3:8888", HTTPSProxy: "http://172.18.0.3:8888"}
 
-	route := findRoute(t, Classify(inventory.Inventory{Containers: []inventory.Container{vpnContainer, container}}, nil, nil), "app-1")
+	route := findRoute(t, Classify(inventory.Inventory{Containers: []inventory.Container{vpnContainer, container}}, nil, nil, nil), "app-1")
 	if route.Kind != Direct || !slices.Equal(route.ProxyHints, []string{"http://172.18.0.3:8888"}) {
 		t.Errorf("route = %s with hints %v, want direct with hints [http://172.18.0.3:8888]: an environment variable alone doesn't show the container uses the proxy", route.Kind, route.ProxyHints)
 	}
@@ -221,7 +288,7 @@ func TestClassifyBypasses(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			routes := Classify(testInventory, connections, test.probeResults)
+			routes := Classify(testInventory, connections, test.probeResults, nil)
 			for _, route := range routes {
 				var wantBypasses []attribution.Connection
 				if route.Container == "app-1" || route.Container == "app-2" {
@@ -261,6 +328,7 @@ func TestExitIPRoutesCheckEachVerifiedProxyOnce(t *testing.T) {
 		{Container: "app-3", Kind: Proxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: socksEndpoint, Probe: probe.Result{Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolSOCKS5}}},
 		{Container: "app-4", Kind: PossibleProxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: socksEndpoint, Probe: probe.Result{Verdict: probe.VerdictNotVerified}}},
 		{Container: "app-5", Kind: Direct},
+		{Container: "app-6", Kind: Proxy, Proxy: &ProxyEndpoint{Container: "vpn-1", Endpoint: netip.MustParseAddrPort("172.18.0.3:3128"), Probe: probe.Result{Verdict: probe.VerdictNotVerified}}},
 		{Container: "vpn-1", Kind: VPN},
 	}
 
@@ -281,7 +349,7 @@ func TestSnapshotsRecordTheProxyAndTheSharedNamespaceOrHostNetwork(t *testing.T)
 	proxyEndpoint := netip.MustParseAddrPort("172.18.0.3:8888")
 	classifiedRoutes := Classify(testInventory, []attribution.Connection{incoming(clientContainer.Namespace, conntrack.ProtocolTCP, proxyEndpoint.String())}, map[netip.AddrPort]probe.Result{
 		proxyEndpoint: {Verdict: probe.VerdictProxyNeedsPassword, Protocol: probe.ProtocolHTTP},
-	})
+	}, nil)
 
 	got, err := Snapshots(classifiedRoutes)
 	if err != nil {

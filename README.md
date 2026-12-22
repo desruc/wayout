@@ -99,7 +99,11 @@ docker exec wayout /wayout dump
 ```
 
 It prints, as JSON, the containers, each one's route, the destinations in
-one fresh sample and the latest exit IPs that `wayout run` stored. It uses
+one fresh sample and the latest exit IPs that `wayout run` stored. The routes
+come from that sample alone, so a container that isn't using its proxy at
+that moment shows as direct, while the page keeps showing it as using the
+proxy for [24 hours after it last did](docs/what-wayout-touches.md#what-is-recorded-and-what-is-not).
+It uses
 the running container's settings, probes again unless
 `WAYOUT_PROXY_PROBE=false`, and never changes the database. The output
 contains IP addresses, so treat it like the database.

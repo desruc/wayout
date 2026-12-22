@@ -46,6 +46,7 @@ function routeItem(route, now) {
       proxyItem.append(
         element("span", "address", proxy.endpoint),
         element("span", "proxy-verdict", proxyVerdictLabels[proxy.verdict] ?? proxy.verdict),
+        ...(proxy.last_used_at ? [element("span", "proxy-last-used", `Last used ${formatTimeAgo(proxy.last_used_at, now)}`)] : []),
       );
       proxies.append(proxyItem);
     }

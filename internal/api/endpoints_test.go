@@ -32,6 +32,7 @@ const (
 
 var (
 	fixtureNow          = time.Date(2026, 12, 19, 10, 30, 20, 0, time.UTC)
+	fixtureLastMinute   = time.Date(2026, 12, 19, 10, 29, 0, 0, time.UTC)
 	fixtureProxyAddress = netip.MustParseAddrPort("172.18.0.3:1050")
 )
 
@@ -63,7 +64,7 @@ func TestContainersShowEachContainersRouteBypassesAndTopDestinations(t *testing.
 	for _, row := range got.Containers {
 		rowsByName[row.Name] = row
 	}
-	wantProxyRoute := containerRoute{Kind: "possible_proxy", Proxy: &routeProxy{Container: "vpn-1", Endpoint: fixtureProxyAddress}}
+	wantProxyRoute := containerRoute{Kind: "possible_proxy", Proxy: &routeProxy{Container: "vpn-1", Endpoint: fixtureProxyAddress, LastUsedAt: fixtureLastMinute}}
 	for _, name := range []string{"app-6", "app-14", "app-18"} {
 		if route := rowsByName[name].Route; !reflect.DeepEqual(route, wantProxyRoute) {
 			t.Errorf("%s route = %+v, want %+v", name, route, wantProxyRoute)
@@ -98,7 +99,7 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 	directCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-20 * time.Minute), ExitAddress: directExitIP}
 	proxyCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-5 * time.Minute), ProxyAddress: fixtureProxyAddress, ExitAddress: vpnExitIP}
 	failedProxyCheck := store.ExitIPCheck{CheckedAt: fixtureNow.Add(-time.Minute), ProxyAddress: fixtureProxyAddress}
-	proxies := []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy"}}
+	proxies := []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy", LastUsedAt: fixtureLastMinute}}
 
 	tests := []struct {
 		name         string
@@ -113,7 +114,7 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 			checks:      []store.ExitIPCheck{directCheck},
 			want: []summaryRoute{
 				{Kind: "direct", Status: exitIPChecked, ExitIP: directExitIP, CheckedAt: directCheck.CheckedAt},
-				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "not_verified"}}, Status: exitIPNotChecked},
+				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "not_verified", LastUsedAt: fixtureLastMinute}}, Status: exitIPNotChecked},
 			},
 		},
 		{
@@ -123,7 +124,7 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 			checks:       []store.ExitIPCheck{directCheck},
 			want: []summaryRoute{
 				{Kind: "direct", Status: exitIPChecked, ExitIP: directExitIP, CheckedAt: directCheck.CheckedAt},
-				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy_needs_password"}}, Status: exitIPNotChecked},
+				{Kind: "vpn", Container: "vpn-1", Proxies: []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy_needs_password", LastUsedAt: fixtureLastMinute}}, Status: exitIPNotChecked},
 			},
 		},
 		{
@@ -188,6 +189,55 @@ func TestSummaryShowsEachExitWithItsStatus(t *testing.T) {
 				t.Errorf("database bytes = %d, want the database's size", got.DatabaseBytes)
 			}
 		})
+	}
+}
+
+func TestEndpointsAgreeOnAContainerThatLastUsedItsProxyHoursAgo(t *testing.T) {
+	database, err := store.Open(t.Context(), t.TempDir(), discardLogger)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	lastUse := fixtureLastMinute.Add(-5 * time.Hour)
+	bypassAddress := netip.MustParseAddrPort("198.51.100.50:443")
+	for _, minute := range []struct {
+		start        time.Time
+		proxyVerdict string
+		destination  netip.AddrPort
+	}{{lastUse, "proxy", fixtureProxyAddress}, {fixtureLastMinute, "", bypassAddress}} {
+		if err := database.WriteMinute(t.Context(), store.Minute{
+			Start: minute.start,
+			Routes: []store.RouteSnapshot{
+				{ContainerName: "app-1", Kind: "proxy", ProxyAddress: fixtureProxyAddress, ProxyContainerName: "vpn-1", ProxyVerdict: minute.proxyVerdict},
+				{ContainerName: "app-2", Kind: "possible_proxy", ProxyAddress: fixtureProxyAddress, ProxyContainerName: "vpn-1"},
+				{ContainerName: "vpn-1", Kind: "vpn"},
+			},
+			Destinations: []store.Destination{
+				{ContainerName: "app-1", Protocol: conntrack.ProtocolTCP, Address: minute.destination, ConnectionCount: 1},
+				{ContainerName: "app-2", Protocol: conntrack.ProtocolTCP, Address: fixtureProxyAddress, ConnectionCount: 1},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var gotContainers containerRows
+	getJSON(t, database, true, "/api/containers?since=1h", &gotContainers)
+	var gotFlows flows
+	getJSON(t, database, true, "/api/flows?since=1h", &gotFlows)
+	var gotSummary summary
+	getJSON(t, database, true, "/api/summary", &gotSummary)
+
+	wantRoute := containerRoute{Kind: "proxy", Proxy: &routeProxy{Container: "vpn-1", Endpoint: fixtureProxyAddress, LastUsedAt: lastUse}}
+	if row := gotContainers.Containers[0]; !reflect.DeepEqual(row.Route, wantRoute) || row.BypassDestinations != 1 {
+		t.Errorf("container row = %+v, want route %+v and 1 bypass", row, wantRoute)
+	}
+	if flow := gotFlows.Containers[0]; !reflect.DeepEqual(flow.Route, wantRoute) || len(flow.Destinations) != 1 || flow.Destinations[0].Destination != bypassAddress {
+		t.Errorf("container flow = %+v, want route %+v and only %v, since it didn't use its proxy in the range", flow, wantRoute, bypassAddress)
+	}
+	wantProxies := []summaryProxy{{Endpoint: fixtureProxyAddress, Verdict: "proxy", LastUsedAt: fixtureLastMinute}}
+	if got := gotSummary.Routes[1].Proxies; !reflect.DeepEqual(got, wantProxies) {
+		t.Errorf("vpn-1's proxies = %+v, want %+v: app-1's confirmed proxy, last used by app-2, whose own probe hasn't answered", got, wantProxies)
 	}
 }
 
@@ -350,7 +400,7 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	}
 	t.Cleanup(func() { _ = database.Close() })
 
-	routeSnapshots, err := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults))
+	routeSnapshots, err := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults, nil))
 	if err != nil {
 		t.Fatalf("routes.Snapshots: %v", err)
 	}

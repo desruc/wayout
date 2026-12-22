@@ -108,8 +108,8 @@ front of it before you expose it any further.
 | --- | --- |
 | `GET /` | The page, and the HTML, CSS and JavaScript files it loads, along with Apache ECharts and its licences under `/vendor/echarts/`. They're built into the binary and are the same for every server. |
 | `GET /healthz` | `{"status":"ok"}` while `wayout run` is running. Nothing about the server or its containers. |
-| `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or a possible proxy that wasn't verified). For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
-| `GET /api/containers` | For the range in `since` (`1h`, `24h`, `7d` or `30d`, and `24h` without it): each container seen in it by name, when it was last seen, its latest route (with the proxy's container, address and port, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol, that count, and for a public address the [network that owns it](#network-owners), by name and AS number). The host's top destinations are listed separately, as the host. |
+| `GET /api/summary` | Each route out of the server: direct, and each VPN container by name with the address and port of each proxy in it and what its probe found (a proxy, a proxy that needs a password, a proxy whose check failed, or a possible proxy that wasn't verified) and when a container last used it. For each route, the latest exit IP found and when, or whether its check failed, hasn't happened yet, isn't possible (a VPN container without a verified proxy) or is turned off. Also the time of the last recorded minute and the database's size in bytes. |
+| `GET /api/containers` | For the range in `since` (`1h`, `24h`, `7d` or `30d`, and `24h` without it): each container seen in it by name, when it was last seen, its latest route (with the proxy's container, address and port and when the container last used it, the container whose network it shares, or that it's on the host's network, so its connections are listed under the host), how many different public destinations (address, port and protocol) it connected to directly while its route went through a proxy, and its 5 destinations with the most connection-minutes, where a connection open for an hour counts 60 (address, port, protocol, that count, and for a public address the [network that owns it](#network-owners), by name and AS number). The host's top destinations are listed separately, as the host. |
 | `GET /api/containers/{name}/traffic` | For the range in `since`, the bytes the container's network namespace received and sent, added up in buckets of 1 minute (`1h`), 15 minutes (`24h`), 1 hour (`7d`) or 6 hours (`30d`), and for a VPN container the bytes through its tunnel separately. A bucket with nothing recorded has no byte counts. `404` for a name Wayout hasn't recorded, and for the host. |
 | `GET /api/flows` | For the range in `since`, each container seen in it with its latest route (as in `/api/containers`), and its 10 destinations with the most connection-minutes (plus its proxy, if it uses one that isn't among them), with how many other destinations it had and their connection-minutes added up. Each destination has its network owner, as in `/api/containers`. The host's are listed separately, as the host. A VPN container's destinations are only those outside its tunnel, such as the tunnel's own connection to the VPN server, and a container using a proxy shows the proxy as its destination, because Wayout never records what goes through either. |
 
@@ -231,8 +231,12 @@ or whose check failed. `wayout dump` never runs a check; it shows the latest
 results `wayout run` stored.
 
 Wayout works out the routes again every minute, from the connections it has
-seen in the last 15 minutes, so a proxy whose clients connect only now and
-then stays on the list between their connections.
+seen in the last 15 minutes, so a proxy whose clients connect every few
+minutes stays on the list between their connections. A container keeps
+[showing as using its proxy](#what-is-recorded-and-what-is-not) for longer
+than that, but a proxy no container has used for 15 minutes isn't checked:
+the page shows its last exit IP and when it was found, and checks start again
+once a container uses it.
 
 A check asks the providers in its list one at a time, in random order, and
 stops as soon as more than half of the list agree on an address (two of the
@@ -272,7 +276,8 @@ no container uses.
 
 `wayout run` probes each endpoint that a container has connected to in the
 last 15 minutes, one probe at a time. `wayout dump` probes each endpoint it
-sees in its one reading, so each run of it probes again.
+sees in its one reading, so each run of it probes again. Its routes come from
+that reading alone, without the proxies `wayout run` remembers.
 
 A probe asks the endpoint to fetch the URL of one
 [tunnel provider](#tunnel-providers), picked at random, first as an HTTP
@@ -523,7 +528,27 @@ the name of the container the proxy is in, or the name of the container
 whose namespace it shares. A container on the host's network is stored as
 sharing the namespace of `(host)`. For a proxy, it also stores what the
 probe found: a proxy, a proxy that needs a password, or a proxy whose check
-failed. The route comes from the connections seen in the last 15 minutes.
+failed.
+
+The route comes from the connections seen in the last 15 minutes and, for a
+container that used a proxy before that, from the minutes already stored:
+
+- Once a probe has got an exit IP back through a proxy a container uses, the
+  container's route stays that proxy for 24 hours after it last used it.
+  Those minutes are stored without a probe result, because an idle proxy
+  isn't probed. If you turn a container's proxy off, it can take up to a day
+  to show as direct.
+- Its public connections outside the proxy during that time count as
+  bypasses. Those from before Wayout first saw it use the proxy don't,
+  because nothing showed then that it had one.
+- A possible proxy, a proxy that needs a password and a proxy whose check
+  failed aren't remembered on their own. They show only while the container
+  has used them in the last 15 minutes.
+- What the container does now comes first: using another proxy that a probe
+  found, sharing a VPN container's network or using the host's. The proxy is
+  also dropped while its container isn't running, has no tunnel or no longer
+  has that address, and when a probe says the endpoint isn't a proxy.
+
 If Wayout starts again within the same minute, it keeps the route it stored
 for that minute before it stopped, which saw more of those connections.
 
