@@ -200,6 +200,8 @@ func TestClassifyFallsBackToARememberedProxy(t *testing.T) {
 	proxyResult := probe.Result{Verdict: probe.VerdictProxy, Protocol: probe.ProtocolHTTP}
 	recreatedVPNContainer := vpnContainer
 	recreatedVPNContainer.Addresses = map[string]netip.Addr{"network-1": netip.MustParseAddr("172.18.0.9")}
+	otherVPNContainer := vpnContainer
+	otherVPNContainer.Name, otherVPNContainer.Namespace.Owner = "vpn-2", "vpn-2"
 
 	tests := []struct {
 		name          string
@@ -216,6 +218,7 @@ func TestClassifyFallsBackToARememberedProxy(t *testing.T) {
 		{name: "container that moved onto the host's network", containerName: "app-4", wantKind: Direct},
 		{name: "proxy container removed", containerName: "app-1", containers: []inventory.Container{clientContainer}, wantKind: Direct},
 		{name: "proxy container recreated with another address", containerName: "app-1", containers: []inventory.Container{recreatedVPNContainer, clientContainer}, wantKind: Direct},
+		{name: "proxy container's address taken by another VPN container", containerName: "app-1", containers: []inventory.Container{otherVPNContainer, clientContainer}, wantKind: Direct},
 		{
 			name:          "client that moved to another verified proxy",
 			containerName: "app-1",
