@@ -99,6 +99,7 @@ func TestRememberedProxiesAreConfirmedOnesUsedInTheLastDay(t *testing.T) {
 		{"confirmed the minute after its use", []recordedMinute{{0, possible, true}, {time.Minute, confirmed, false}}, time.Hour, true},
 		{"never confirmed", []recordedMinute{{0, possible, true}, {time.Minute, checkFailed, true}}, time.Hour, false},
 		{"last used when a probe said it wasn't a proxy", []recordedMinute{{0, confirmed, true}, {time.Minute, RouteSnapshot{Kind: "direct"}, true}}, time.Hour, false},
+		{"confirmed after a last use stored as direct", []recordedMinute{{0, RouteSnapshot{Kind: "direct"}, true}, {2 * time.Minute, confirmed, false}, {14 * time.Minute, confirmed, false}}, time.Hour, true},
 		{"recorded as direct while idle, before proxies were remembered", []recordedMinute{{0, confirmed, true}, {time.Hour, RouteSnapshot{Kind: "direct"}, false}}, 2 * time.Hour, true},
 		{"shared a VPN's network since", []recordedMinute{{0, confirmed, true}, {time.Hour, RouteSnapshot{Kind: "shared_namespace", NamespaceContainerName: "vpn-1"}, false}, {2 * time.Hour, RouteSnapshot{Kind: "direct"}, false}}, 3 * time.Hour, false},
 	}

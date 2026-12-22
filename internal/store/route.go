@@ -59,7 +59,7 @@ func (store *Store) RememberedProxies(ctx context.Context, asOf time.Time) ([]Re
 	if err != nil {
 		return nil, fmt.Errorf("read the remembered proxies: %w", err)
 	}
-	confirmedProxies, err := scanRememberedProxies(rows)
+	confirmedProxies, err := scanConfirmedProxies(rows)
 	if err != nil {
 		return nil, fmt.Errorf("read the remembered proxies: %w", err)
 	}
@@ -69,8 +69,8 @@ func (store *Store) RememberedProxies(ctx context.Context, asOf time.Time) ([]Re
 		if err != nil {
 			return nil, fmt.Errorf("read the remembered proxies: %w", err)
 		}
-		if lastUse != nil && lastUse.routeKind != "direct" {
-			rememberedProxies = append(rememberedProxies, confirmedProxy)
+		if lastUse != nil && (lastUse.routeKind != "direct" || lastUse.usedAt.Before(confirmedProxy.confirmedAt)) {
+			rememberedProxies = append(rememberedProxies, confirmedProxy.RememberedProxy)
 		}
 	}
 	return rememberedProxies, nil
@@ -99,7 +99,7 @@ WHERE route.observed_at = (SELECT max(observed_at) FROM route_snapshots WHERE co
 ORDER BY container.name`
 
 const lastConfirmedProxiesQuery = `
-SELECT container.name, proxy.name, route.proxy_address
+SELECT container.name, proxy.name, route.proxy_address, route.observed_at
 FROM containers AS container
 CROSS JOIN route_snapshots AS route ON route.container_id = container.id
 JOIN containers AS proxy ON proxy.id = route.proxy_container_id
@@ -117,6 +117,11 @@ WHERE route.container_id = (SELECT id FROM containers WHERE name = ?) AND route.
 		WHERE container_id = route.container_id AND minute = route.observed_at AND protocol = 'tcp' AND destination_address = ? AND destination_port = ?)
 ORDER BY route.observed_at DESC
 LIMIT 1`
+
+type confirmedProxy struct {
+	RememberedProxy
+	confirmedAt time.Time
+}
 
 type proxyUse struct {
 	usedAt    time.Time
@@ -158,22 +163,24 @@ func (store *Store) lastProxyUse(ctx context.Context, clientContainerName string
 	return &lastUse, nil
 }
 
-func scanRememberedProxies(rows *sql.Rows) ([]RememberedProxy, error) {
+func scanConfirmedProxies(rows *sql.Rows) ([]confirmedProxy, error) {
 	defer func() { _ = rows.Close() }()
-	var rememberedProxies []RememberedProxy
+	var confirmedProxies []confirmedProxy
 	for rows.Next() {
-		var rememberedProxy RememberedProxy
+		var confirmed confirmedProxy
 		var proxyAddress string
-		if err := rows.Scan(&rememberedProxy.ClientContainerName, &rememberedProxy.ProxyContainerName, &proxyAddress); err != nil {
+		var confirmedSecond int64
+		if err := rows.Scan(&confirmed.ClientContainerName, &confirmed.ProxyContainerName, &proxyAddress, &confirmedSecond); err != nil {
 			return nil, err
 		}
 		var err error
-		if rememberedProxy.ProxyAddress, err = netip.ParseAddrPort(proxyAddress); err != nil {
+		if confirmed.ProxyAddress, err = netip.ParseAddrPort(proxyAddress); err != nil {
 			return nil, err
 		}
-		rememberedProxies = append(rememberedProxies, rememberedProxy)
+		confirmed.confirmedAt = time.Unix(confirmedSecond, 0).UTC()
+		confirmedProxies = append(confirmedProxies, confirmed)
 	}
-	return rememberedProxies, rows.Err()
+	return confirmedProxies, rows.Err()
 }
 
 func scanObservedRoutes(rows *sql.Rows) ([]ObservedRoute, error) {
