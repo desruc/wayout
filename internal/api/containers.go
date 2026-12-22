@@ -38,8 +38,9 @@ type containerRoute struct {
 }
 
 type routeProxy struct {
-	Container string         `json:"container,omitempty"`
-	Endpoint  netip.AddrPort `json:"endpoint"`
+	Container  string         `json:"container,omitempty"`
+	Endpoint   netip.AddrPort `json:"endpoint"`
+	LastUsedAt time.Time      `json:"last_used_at,omitzero"`
 }
 
 type destination struct {
@@ -88,7 +89,7 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 		response.Containers = append(response.Containers, containerRow{
 			Name:               route.ContainerName,
 			LastSeenAt:         route.ObservedAt,
-			Route:              newContainerRoute(route.RouteSnapshot),
+			Route:              newContainerRoute(route),
 			BypassDestinations: summariesByContainer[route.ContainerName].BypassDestinations,
 			TopDestinations:    endpoints.newDestinations(summariesByContainer[route.ContainerName].TopDestinations),
 		})
@@ -96,13 +97,13 @@ func (endpoints endpoints) serveContainers(writer http.ResponseWriter, request *
 	endpoints.writeJSON(writer, http.StatusOK, response)
 }
 
-func newContainerRoute(routeSnapshot store.RouteSnapshot) containerRoute {
-	if routeSnapshot.NamespaceContainerName == aggregate.HostContainerName {
+func newContainerRoute(observedRoute store.ObservedRoute) containerRoute {
+	if observedRoute.NamespaceContainerName == aggregate.HostContainerName {
 		return containerRoute{Kind: "host_network"}
 	}
-	route := containerRoute{Kind: routeSnapshot.Kind, NamespaceContainer: routeSnapshot.NamespaceContainerName}
-	if routeSnapshot.ProxyAddress.IsValid() {
-		route.Proxy = &routeProxy{Container: routeSnapshot.ProxyContainerName, Endpoint: routeSnapshot.ProxyAddress}
+	route := containerRoute{Kind: observedRoute.Kind, NamespaceContainer: observedRoute.NamespaceContainerName}
+	if observedRoute.ProxyAddress.IsValid() {
+		route.Proxy = &routeProxy{Container: observedRoute.ProxyContainerName, Endpoint: observedRoute.ProxyAddress, LastUsedAt: observedRoute.ProxyLastUsedAt}
 	}
 	return route
 }

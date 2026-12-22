@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -26,11 +25,15 @@ type summaryRoute struct {
 }
 
 type summaryProxy struct {
-	Endpoint netip.AddrPort `json:"endpoint"`
-	Verdict  string         `json:"verdict"`
+	Endpoint   netip.AddrPort `json:"endpoint"`
+	Verdict    string         `json:"verdict"`
+	LastUsedAt time.Time      `json:"last_used_at,omitzero"`
 }
 
-const notVerifiedVerdict = "not_verified"
+const (
+	verifiedVerdict    = "proxy"
+	notVerifiedVerdict = "not_verified"
+)
 
 type exitIPStatus string
 
@@ -79,9 +82,27 @@ func (endpoints endpoints) summaryRoutes(currentRoutes []store.ObservedRoute, ex
 		if route.ProxyContainerName == "" {
 			continue
 		}
+		verdict := route.ProxyVerdict
+		switch {
+		case route.Kind == "possible_proxy":
+			verdict = notVerifiedVerdict
+		case verdict == "":
+			verdict = verifiedVerdict
+		}
 		proxies := proxiesByContainer[route.ProxyContainerName]
-		if !slices.ContainsFunc(proxies, func(proxy summaryProxy) bool { return proxy.Endpoint == route.ProxyAddress }) {
-			proxiesByContainer[route.ProxyContainerName] = append(proxies, summaryProxy{Endpoint: route.ProxyAddress, Verdict: cmp.Or(route.ProxyVerdict, notVerifiedVerdict)})
+		proxy := summaryProxy{Endpoint: route.ProxyAddress, Verdict: verdict, LastUsedAt: route.ProxyLastUsedAt}
+		proxyIndex := slices.IndexFunc(proxies, func(listedProxy summaryProxy) bool { return listedProxy.Endpoint == proxy.Endpoint })
+		if proxyIndex == -1 {
+			proxiesByContainer[route.ProxyContainerName] = append(proxies, proxy)
+			continue
+		}
+		listedProxy := &proxies[proxyIndex]
+		usedLater := proxy.LastUsedAt.After(listedProxy.LastUsedAt)
+		if listedProxy.Verdict == notVerifiedVerdict || usedLater && proxy.Verdict != notVerifiedVerdict {
+			listedProxy.Verdict = proxy.Verdict
+		}
+		if usedLater {
+			listedProxy.LastUsedAt = proxy.LastUsedAt
 		}
 	}
 
@@ -95,8 +116,8 @@ func (endpoints endpoints) summaryRoutes(currentRoutes []store.ObservedRoute, ex
 		var checked, checkable bool
 		for _, proxy := range proxies {
 			check, proxyChecked := checksByProxyAddress[proxy.Endpoint]
-			checkable = checkable || proxy.Verdict == "proxy"
-			if proxy.Verdict == "proxy" && proxyChecked && check.CheckedAt.After(latestCheck.CheckedAt) {
+			checkable = checkable || proxy.Verdict == verifiedVerdict
+			if proxy.Verdict == verifiedVerdict && proxyChecked && check.CheckedAt.After(latestCheck.CheckedAt) {
 				latestCheck, checked = check, true
 			}
 		}
