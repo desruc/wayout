@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -48,11 +49,20 @@ func ProbeCandidates(connections []attribution.Connection) []netip.AddrPort {
 	return candidates
 }
 
-func Classify(containerInventory inventory.Inventory, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result) []Route {
+func Classify(containerInventory inventory.Inventory, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result, rememberedProxies []store.RememberedProxy) []Route {
+	usableProxies := map[string]ProxyEndpoint{}
+	for _, rememberedProxy := range rememberedProxies {
+		if probeResults[rememberedProxy.ProxyAddress].Verdict != probe.VerdictNotProxy && slices.ContainsFunc(containerInventory.Containers, func(container inventory.Container) bool {
+			return container.Name == rememberedProxy.ProxyContainerName && container.IsVPN() && slices.Contains(slices.Collect(maps.Values(container.Addresses)), rememberedProxy.ProxyAddress.Addr())
+		}) {
+			usableProxies[rememberedProxy.ClientContainerName] = ProxyEndpoint{Container: rememberedProxy.ProxyContainerName, Endpoint: rememberedProxy.ProxyAddress, Probe: probe.Result{Verdict: probe.VerdictNotVerified}}
+		}
+	}
+
 	ownNamespaceRoutes := map[string]Route{}
 	for _, container := range containerInventory.Containers {
 		if container.Namespace.Kind != inventory.SharedNamespace {
-			ownNamespaceRoutes[container.Name] = namespaceRoute(container, connections, probeResults)
+			ownNamespaceRoutes[container.Name] = namespaceRoute(container, connections, probeResults, usableProxies)
 		}
 	}
 
@@ -94,7 +104,7 @@ func Snapshots(classifiedRoutes []Route) ([]store.RouteSnapshot, error) {
 		if route.Proxy != nil {
 			snapshot.ProxyAddress, snapshot.ProxyContainerName = route.Proxy.Endpoint, route.Proxy.Container
 		}
-		if route.Kind == Proxy {
+		if route.Kind == Proxy && route.Proxy.Probe.Verdict != probe.VerdictNotVerified {
 			verdict, err := route.Proxy.Probe.Verdict.MarshalText()
 			if err != nil {
 				return nil, err
@@ -114,21 +124,21 @@ func Snapshots(classifiedRoutes []Route) ([]store.RouteSnapshot, error) {
 
 const sharedNamespaceSnapshotKind = "shared_namespace"
 
-func namespaceRoute(container inventory.Container, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result) Route {
+func namespaceRoute(container inventory.Container, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result, rememberedProxies map[string]ProxyEndpoint) Route {
 	switch {
 	case container.Namespace.Kind == inventory.HostNamespace:
 		return Route{Kind: Direct}
 	case container.IsVPN():
 		return Route{Kind: VPN}
 	}
-	kind, proxy := proxyUse(container.Namespace, connections, probeResults)
+	kind, proxy := proxyUse(container.Namespace, connections, probeResults, rememberedProxies)
 	if proxy == nil {
 		return Route{Kind: kind}
 	}
 	return Route{Kind: kind, Proxy: proxy, Bypasses: bypasses(container.Namespace, connections)}
 }
 
-func proxyUse(client inventory.Namespace, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result) (Kind, *ProxyEndpoint) {
+func proxyUse(client inventory.Namespace, connections []attribution.Connection, probeResults map[netip.AddrPort]probe.Result, rememberedProxies map[string]ProxyEndpoint) (Kind, *ProxyEndpoint) {
 	candidates := map[Kind][]ProxyEndpoint{}
 	for _, connection := range connections {
 		if connection.Direction != attribution.IncomingFromContainer || connection.Client != client || connection.Protocol != conntrack.ProtocolTCP {
@@ -145,6 +155,9 @@ func proxyUse(client inventory.Namespace, connections []attribution.Connection, 
 		}
 	}
 
+	if rememberedProxy, remembered := rememberedProxies[client.Owner]; remembered && len(candidates[Proxy]) == 0 {
+		return Proxy, &rememberedProxy
+	}
 	for _, kind := range []Kind{Proxy, PossibleProxy} {
 		if len(candidates[kind]) > 0 {
 			chosen := slices.MinFunc(candidates[kind], func(a, b ProxyEndpoint) int { return a.Endpoint.Compare(b.Endpoint) })

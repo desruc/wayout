@@ -350,7 +350,7 @@ func fixtureStore(t *testing.T, probeResults map[netip.AddrPort]probe.Result) *s
 	}
 	t.Cleanup(func() { _ = database.Close() })
 
-	routeSnapshots, err := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults))
+	routeSnapshots, err := routes.Snapshots(routes.Classify(fixtureInventory, connections, probeResults, nil))
 	if err != nil {
 		t.Fatalf("routes.Snapshots: %v", err)
 	}

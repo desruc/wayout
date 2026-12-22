@@ -145,7 +145,7 @@ func (collection *collection) run(ctx context.Context) error {
 		lastExitIPCheckTimes[check.ProxyAddress] = check.CheckedAt
 	}
 	collection.logger.Info("started collecting", "containers", len(collection.inventory.Containers))
-	collection.publishExitIPRoutes(collection.classify())
+	collection.publishExitIPRoutes(collection.classify(nil))
 
 	writeContext := context.WithoutCancel(ctx)
 	var workers sync.WaitGroup
@@ -205,7 +205,7 @@ func (collection *collection) look(ctx context.Context) (Picture, error) {
 	return Picture{
 		TakenAt:      sample.Time,
 		Inventory:    collection.inventory,
-		Routes:       collection.classify(),
+		Routes:       collection.classify(nil),
 		Destinations: destinations,
 		ExitIPChecks: exitIPChecks,
 	}, nil
@@ -276,15 +276,20 @@ func (collection *collection) recentConnectionList() []attribution.Connection {
 func (collection *collection) finishMinute(ctx context.Context, minute time.Time, completedMinutes []store.Minute) {
 	var classifiedRoutes []routes.Route
 	if !minute.IsZero() {
-		classifiedRoutes = collection.classify()
-		completedMinutes = collection.withRoutes(completedMinutes, minute, classifiedRoutes)
+		rememberedProxies, err := collection.store.RememberedProxies(ctx, minute)
+		if err != nil {
+			collection.logger.Error("lost a minute of routes, because reading the proxies used before failed", "minute", minute, "error", err)
+		} else {
+			classifiedRoutes = collection.classify(rememberedProxies)
+			completedMinutes = collection.withRoutes(completedMinutes, minute, classifiedRoutes)
+		}
 	}
 	for _, completedMinute := range completedMinutes {
 		if err := collection.store.WriteMinute(ctx, completedMinute); err != nil {
 			collection.logger.Error("lost a minute of routes, traffic and connections, because writing it failed", "minute", completedMinute.Start, "error", err)
 		}
 	}
-	if minute.IsZero() {
+	if classifiedRoutes == nil {
 		return
 	}
 	collection.logRouteChanges(classifiedRoutes)
@@ -305,11 +310,11 @@ func (collection *collection) withRoutes(completedMinutes []store.Minute, minute
 	return completedMinutes
 }
 
-func (collection *collection) classify() []routes.Route {
+func (collection *collection) classify(rememberedProxies []store.RememberedProxy) []routes.Route {
 	collection.sharedMutex.Lock()
 	probeResults := maps.Clone(collection.probeResults)
 	collection.sharedMutex.Unlock()
-	return routes.Classify(collection.inventory, collection.recentConnectionList(), probeResults)
+	return routes.Classify(collection.inventory, collection.recentConnectionList(), probeResults, rememberedProxies)
 }
 
 func (collection *collection) logRouteChanges(classifiedRoutes []routes.Route) {
